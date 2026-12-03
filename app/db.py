@@ -151,6 +151,8 @@ def _migrate() -> None:
     # Duplicates removed at load: their count per digest, and where else the kept item was posted.
     _add_column("digests", "duplicates", "INTEGER NOT NULL DEFAULT 0")
     _add_column("digest_items", "also_in", "TEXT")
+    # When the item was first visible on the user's screen (NULL = not seen yet).
+    _add_column("digest_items", "seen_at", "TEXT")
 
 
 def close() -> None:

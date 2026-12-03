@@ -8,6 +8,8 @@ const state = {
   digests: [],
   current: null,       // {digest, items}
   hiddenOpen: false,   // "Hidden: N" block expanded
+  seenOpen: false,     // "Already seen: N" block expanded
+  seenNow: new Set(),  // items marked seen during this page load: stay in the feed until reload
   source: null,        // EventSource
   status: null,
 };
@@ -211,16 +213,11 @@ function updatePeriodHint() {
 
 async function loadDigests() {
   state.digests = await api("GET", "/api/digests");
-  const sel = $("#history-select");
-  sel.innerHTML = state.digests.map(d =>
-    `<option value="${d.id}">${fmtDateTime(d.started_at)} · ${esc(newsCount(d.shown))}${d.status !== "done" ? " · " + esc(statusLabel(d.status)) : ""}</option>`
-  ).join("");
   updatePeriodHint();
 }
 
 async function loadDigest(id) {
   state.current = await api("GET", id ? `/api/digests/${id}` : "/api/digests/latest");
-  if (state.current.digest) $("#history-select").value = state.current.digest.id;
   renderFeed();
 }
 
@@ -246,10 +243,15 @@ function renderFeed() {
   if (d.errors) meta.push(`<span class="warn" title="${esc(d.error || "")}"><i data-lucide="circle-alert"></i>${esc(t("plural.errors", { n: d.errors }))}</span>`);
   $("#digest-meta").innerHTML = meta.join("");
 
-  const items = data.items.filter(i => !i.hidden);
+  const visible = data.items.filter(i => !i.hidden);
+  const items = visible.filter(i => !i.seen || state.seenNow.has(i.id));
+  const seenItems = visible.filter(i => i.seen && !state.seenNow.has(i.id));
   const hiddenItems = data.items.filter(i => i.hidden);
   const html = [];
-  if (!items.length) {
+  if (!items.length && seenItems.length) {
+    html.push(`<div class="card empty"><i data-lucide="check-check"></i><h3>${esc(t("feed.all_seen_title"))}</h3>
+      <p>${esc(t("feed.all_seen"))}</p></div>`);
+  } else if (!items.length) {
     html.push(`<div class="card empty"><i data-lucide="coffee"></i><h3>${esc(t("feed.empty_title"))}</h3>
       <p>${esc(t(d.total ? "feed.empty_filtered" : "feed.empty_none"))}</p></div>`);
   }
@@ -262,6 +264,13 @@ function renderFeed() {
     }
     html.push(renderPost(item));
   }
+  if (seenItems.length) {
+    html.push(`
+      <details class="card hidden-block" id="seen-block"${state.seenOpen ? " open" : ""}>
+        <summary><i data-lucide="check-check"></i><span>${esc(t("feed.seen_count", { n: seenItems.length }))}</span><i data-lucide="chevron-down" class="chev"></i></summary>
+        <div class="hidden-list">${seenItems.map(renderPost).join("")}</div>
+      </details>`);
+  }
   if (hiddenItems.length) {
     html.push(`
       <details class="card hidden-block" id="hidden-block"${state.hiddenOpen ? " open" : ""}>
@@ -272,7 +281,69 @@ function renderFeed() {
   feed.innerHTML = html.join("");
   const block = $("#hidden-block");
   if (block) block.ontoggle = () => { state.hiddenOpen = block.open; };
+  const seenBlock = $("#seen-block");
+  if (seenBlock) seenBlock.ontoggle = () => { state.seenOpen = seenBlock.open; };
   icons();
+  observeSeen();
+}
+
+/* ---------------- feed: "seen" marks ---------------- */
+
+const SEEN_VISIBLE_SHARE = 0.6;  // part of the card (or of the screen for tall cards) that must be visible
+const SEEN_DELAY_MS = 1000;      // ...for this long
+const SEEN_FLUSH_MS = 1500;
+
+const seen = { observer: null, timers: new Map(), queue: new Set(), flushTimer: null };
+
+function observeSeen() {
+  seen.observer?.disconnect();
+  seen.timers.forEach(clearTimeout);
+  seen.timers.clear();
+  if (!("IntersectionObserver" in window)) return;
+  seen.observer = new IntersectionObserver(onSeenIntersect, { threshold: [0, 0.2, 0.4, 0.6, 0.8, 1] });
+  for (const card of $$("#feed > .post[data-item]")) {
+    const item = findItem(card.dataset.item);
+    if (item && !item.seen) seen.observer.observe(card);
+  }
+}
+
+function onSeenIntersect(entries) {
+  for (const e of entries) {
+    const id = Number(e.target.dataset.item);
+    const share = Math.max(e.intersectionRatio, e.intersectionRect.height / window.innerHeight);
+    if (e.isIntersecting && share >= SEEN_VISIBLE_SHARE) {
+      if (!seen.timers.has(id)) {
+        seen.timers.set(id, setTimeout(() => markSeen(id, e.target), SEEN_DELAY_MS));
+      }
+    } else if (seen.timers.has(id)) {
+      clearTimeout(seen.timers.get(id));
+      seen.timers.delete(id);
+    }
+  }
+}
+
+function markSeen(id, card) {
+  seen.timers.delete(id);
+  seen.observer?.unobserve(card);
+  const item = findItem(id);
+  if (item) item.seen = true;
+  state.seenNow.add(id);
+  seen.queue.add(id);
+  clearTimeout(seen.flushTimer);
+  seen.flushTimer = setTimeout(flushSeen, SEEN_FLUSH_MS);
+}
+
+function flushSeen(beacon = false) {
+  clearTimeout(seen.flushTimer);
+  if (!seen.queue.size) return;
+  const item_ids = [...seen.queue];
+  seen.queue.clear();
+  const body = JSON.stringify({ item_ids });
+  if (beacon && navigator.sendBeacon) {
+    navigator.sendBeacon("/api/items/seen", new Blob([body], { type: "application/json" }));
+    return;
+  }
+  api("POST", "/api/items/seen", { item_ids }).catch(() => item_ids.forEach(id => seen.queue.add(id)));
 }
 
 function hideReason(item) {
@@ -874,7 +945,6 @@ function bind() {
   $("#btn-build").onclick = buildDigest;
   $("#btn-reset").onclick = e => resetDigests(e.currentTarget);
   $("#btn-cancel").onclick = e => withBusy(e.currentTarget, () => api("POST", "/api/digest/cancel"));
-  $("#history-select").onchange = e => loadDigest(e.target.value).catch(err => toast(err.message, "error"));
 
   $("#channel-form").onsubmit = async e => {
     e.preventDefault();
@@ -964,6 +1034,11 @@ function bindTheme() {
 
 /* ---------------- back to top ---------------- */
 
+function bindSeen() {
+  window.addEventListener("pagehide", () => flushSeen(true));
+  document.addEventListener("visibilitychange", () => { if (document.hidden) flushSeen(true); });
+}
+
 function bindToTop() {
   $("#btn-top").addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
 }
@@ -972,6 +1047,7 @@ async function init() {
   applyStaticI18n();
   bindTheme();
   bindToTop();
+  bindSeen();
   bind();
   icons();
   const [view, panel] = location.hash.replace("#", "").split("/");

@@ -31,7 +31,6 @@ const I18N = {
     "stat.elapsed": "elapsed",
     "stat.eta": "remaining",
     "stat.estimate": "total time",
-    "history.title": "Digest history",
 
     "status.done": "Done",
     "status.failed": "Failed",
@@ -92,6 +91,9 @@ const I18N = {
     "feed.empty_filtered": "All news for this period was filtered out by your rules.",
     "feed.empty_none": "Nothing was posted in the channels during this period.",
     "feed.hidden_count": "Hidden: {n}",
+    "feed.seen_count": "Already seen: {n}",
+    "feed.all_seen_title": "All caught up",
+    "feed.all_seen": "You have already seen all news of this digest.",
 
     "hide.default_reason": "Hidden by a filter",
     "hide.review": "This rule has already hidden the wrong news {times} — edit or disable it.",
@@ -235,7 +237,6 @@ const I18N = {
     "stat.elapsed": "прошло",
     "stat.eta": "осталось",
     "stat.estimate": "всего займёт",
-    "history.title": "История сводок",
 
     "status.done": "Готово",
     "status.failed": "Ошибка",
@@ -296,6 +297,9 @@ const I18N = {
     "feed.empty_filtered": "Все новости за период отфильтрованы вашими правилами.",
     "feed.empty_none": "За выбранный период в каналах ничего не публиковалось.",
     "feed.hidden_count": "Скрыто: {n}",
+    "feed.seen_count": "Просмотрено ранее: {n}",
+    "feed.all_seen_title": "Всё прочитано",
+    "feed.all_seen": "Все новости этого дайджеста вы уже видели.",
 
     "hide.default_reason": "Скрыто фильтром",
     "hide.review": "Это правило уже {times} скрыло лишнее — измените или выключите его.",

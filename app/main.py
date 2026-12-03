@@ -107,6 +107,10 @@ class UndoRuleIn(BaseModel):
     item_id: int
 
 
+class SeenIn(BaseModel):
+    item_ids: list[int]
+
+
 class ProfileIn(BaseModel):
     text: str = ""
 
@@ -361,6 +365,18 @@ async def items_restore(item_id: int):
     return {"item_id": item_id, "rule": rule}
 
 
+@app.post("/api/items/seen", summary="Mark items as seen: they are not shown in the feed after reload")
+async def items_seen(body: SeenIn):
+    ids = list(dict.fromkeys(body.item_ids))[:500]
+    if ids:
+        marks = ",".join("?" * len(ids))
+        db.execute(
+            f"UPDATE digest_items SET seen_at = ? WHERE seen_at IS NULL AND id IN ({marks})",
+            (db.now_iso(), *ids),
+        )
+    return {"ok": True}
+
+
 # ---------- profile ----------
 
 @app.get("/api/profile", summary="Free-text info about the user for personal relevance")
@@ -449,6 +465,7 @@ def _digest_payload(digest: dict | None):
         item["media"] = json.loads(item["media"] or "[]")
         item["also_in"] = json.loads(item["also_in"] or "[]")
         item["hidden"] = item["decision"] == Decision.HIDE
+        item["seen"] = item["seen_at"] is not None
         item["rule_needs_review"] = (item["rule_false_hides"] or 0) >= settings.rule_false_hides_warn
     return {"digest": digest, "items": items}
 
