@@ -371,7 +371,7 @@ function renderPost(item) {
       <div class="m" data-full="${esc(m.url)}">
         <img src="${esc(m.url)}" alt="" loading="lazy">
         ${KINDS_WITH_BADGE.has(m.kind) ? `<span class="media-badge"><i data-lucide="${m.kind === "video" ? "play" : m.kind === "preview" ? "link" : "file"}"></i>${esc(t(`kind.${m.kind}`))}</span>` : ""}
-      </div>`).join("")}</div>` : "";
+      </div>`).join("")}${item.text_html ? summaryButton(item, true) : ""}</div>` : "";
   const channelSub = item.channel_username ? `@${esc(item.channel_username)} · ` : "";
   return `
     <article class="card post${item.hidden ? " is-hidden" : ""}" data-item="${item.id}">
@@ -382,7 +382,7 @@ function renderPost(item) {
           <div class="post-time"><i data-lucide="clock"></i>${channelSub}${fmtDateTime(item.posted_at)}</div>
         </div>
         <div class="post-actions">
-          ${item.text_html ? summaryButton(item) : ""}
+          ${item.text_html && !media.length ? summaryButton(item) : ""}
           ${item.hidden ? "" : `<button class="btn ghost small dislike-btn" data-dislike="${item.id}" title="${esc(t("post.dislike"))}" aria-haspopup="menu"><i data-lucide="eye-off"></i><span>${esc(t("post.dislike"))}</span></button>`}
           <a class="icon-btn post-link" href="${esc(item.link)}" target="_blank" rel="noopener noreferrer" title="${esc(t("post.open_tg"))}"><i data-lucide="external-link"></i></a>
         </div>
@@ -396,9 +396,10 @@ function renderPost(item) {
 
 /* ---------------- feed: "Briefly" (LLM summary in place of the text) ---------------- */
 
-function summaryButton(item) {
+/* onMedia: floats over the bottom-right corner of the post's pictures instead of sitting in the header. */
+function summaryButton(item, onMedia = false) {
   const label = t(item.showSummary ? "post.full" : "post.summary");
-  return `<button class="btn ghost small summary-btn" data-summary="${item.id}" title="${esc(label)}"><i data-lucide="${item.showSummary ? "align-left" : "sparkles"}"></i><span>${esc(label)}</span></button>`;
+  return `<button class="btn small summary-btn${onMedia ? " on-media" : " ghost"}" data-summary="${item.id}" title="${esc(label)}"><i data-lucide="${item.showSummary ? "align-left" : "sparkles"}"></i><span>${esc(label)}</span></button>`;
 }
 
 function postText(item) {
@@ -425,7 +426,7 @@ async function toggleSummary(button) {
   item.showSummary = !item.showSummary;
   const card = button.closest(".post");
   $(".post-text", card).outerHTML = postText(item);
-  button.outerHTML = summaryButton(item);
+  button.outerHTML = summaryButton(item, button.classList.contains("on-media"));
   icons();
 }
 
