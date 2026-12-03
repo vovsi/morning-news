@@ -390,7 +390,7 @@ function renderPost(item) {
       ${item.hidden ? hideReason(item) : isErrorReason(item.reason) ? `<div class="hide-reason"><i data-lucide="circle-alert"></i>${esc(item.reason)}</div>` : ""}
       ${mediaHtml}
       ${postText(item)}
-      ${alsoIn(item.also_in)}
+      ${item.sources?.length > 1 ? sourcesButton(item) : alsoIn(item.also_in)}
     </article>`;
 }
 
@@ -403,9 +403,9 @@ function summaryButton(item, onMedia = false) {
 }
 
 function postText(item) {
-  return item.showSummary
-    ? `<div class="post-text is-summary">${esc(item.summary)}</div>`
-    : `<div class="post-text">${sanitize(item.text_html)}</div>`;
+  if (item.showSummary) return `<div class="post-text is-summary">${esc(item.summary)}</div>`;
+  if (item.merged_text) return `<div class="post-text is-merged">${esc(item.merged_text)}</div>`;
+  return `<div class="post-text">${sanitize(item.text_html)}</div>`;
 }
 
 async function toggleSummary(button) {
@@ -430,7 +430,52 @@ async function toggleSummary(button) {
   icons();
 }
 
-/* Channels whose copies of this news were removed as duplicates. */
+/* ---------------- feed: news combined from several channels ---------------- */
+
+function sourcesButton(item) {
+  const names = [...new Set(item.sources.map(src => src.channel))].join(", ");
+  return `<button class="sources-btn" data-sources="${item.id}" aria-haspopup="dialog">
+      <i data-lucide="layers"></i>
+      <span class="sources-label">${esc(t("post.sources", { n: item.sources.length }))}</span>
+      <span class="sources-names">${esc(names)}</span>
+      <i data-lucide="chevron-right" class="sources-chev"></i>
+    </button>`;
+}
+
+function renderSource(src) {
+  const media = src.media || [];
+  const channelSub = src.username ? `@${esc(src.username)} · ` : "";
+  return `
+    <article class="source-post">
+      <div class="post-head">
+        ${avatar(src.avatar, src.channel)}
+        <div>
+          <div class="post-channel">${esc(src.channel)}</div>
+          <div class="post-time"><i data-lucide="clock"></i>${channelSub}${fmtDateTime(src.posted_at)}</div>
+        </div>
+        <div class="post-actions">
+          ${src.link ? `<a class="icon-btn post-link" href="${esc(src.link)}" target="_blank" rel="noopener noreferrer" title="${esc(t("post.open_tg"))}"><i data-lucide="external-link"></i></a>` : ""}
+        </div>
+      </div>
+      ${media.length ? `<div class="source-media">${media.map(m => `<div class="m" data-full="${esc(m.url)}"><img src="${esc(m.url)}" alt="" loading="lazy"></div>`).join("")}</div>` : ""}
+      <div class="post-text">${sanitize(src.text_html || "")}</div>
+    </article>`;
+}
+
+function openSources(button) {
+  const item = findItem(button.dataset.sources);
+  if (!item?.sources?.length) return;
+  $("#sources-body").innerHTML = item.sources.map(renderSource).join("");
+  $("#sources-modal").classList.remove("hidden");
+  $("#sources-body").scrollTop = 0;
+  icons();
+}
+
+function closeSources() {
+  $("#sources-modal").classList.add("hidden");
+}
+
+/* Channels whose copies of this news were removed as duplicates (digests made before news were combined). */
 function alsoIn(copies) {
   if (!copies?.length) return "";
   const links = copies.map(c => `<a href="${esc(c.link)}" target="_blank" rel="noopener noreferrer">${esc(c.channel)}</a>`);
@@ -1105,9 +1150,10 @@ function bind() {
   $("#rule-modal").onclick = e => { if (e.target.id === "rule-modal" || e.target.closest("[data-close]")) closeRuleModal(); };
 
   $("#feed").onclick = e => {
-    const action = e.target.closest("[data-summary], [data-dislike], [data-restore], [data-rule-off], [data-rule-edit]");
+    const action = e.target.closest("[data-summary], [data-sources], [data-dislike], [data-restore], [data-rule-off], [data-rule-edit]");
     if (action) {
       if (action.dataset.summary) toggleSummary(action);
+      else if (action.dataset.sources) openSources(action);
       else if (action.dataset.dislike) openDislikeMenu(action);
       else if (action.dataset.restore) restoreItem(action);
       else if (action.dataset.ruleOff) disableRule(action);
@@ -1122,10 +1168,22 @@ function bind() {
     const spoiler = e.target.closest(".spoiler");
     if (spoiler) spoiler.classList.add("open");
   };
+  $("#sources-modal").onclick = e => {
+    if (e.target.id === "sources-modal" || e.target.closest("[data-close]")) return closeSources();
+    const media = e.target.closest("[data-full]");
+    if (media) {
+      $("#lightbox img").src = media.dataset.full;
+      $("#lightbox").classList.remove("hidden");
+    }
+    const spoiler = e.target.closest(".spoiler");
+    if (spoiler) spoiler.classList.add("open");
+  };
   $("#lightbox").onclick = () => $("#lightbox").classList.add("hidden");
   document.onkeydown = e => {
     if (e.key === "Escape") {
-      $("#lightbox").classList.add("hidden");
+      // The picture opened from the sources window closes first, then the window.
+      if (!$("#lightbox").classList.contains("hidden")) return $("#lightbox").classList.add("hidden");
+      closeSources();
       $("#modal").classList.add("hidden");
       closeDislikeMenu();
       closeRuleModal();

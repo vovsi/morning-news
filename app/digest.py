@@ -81,12 +81,30 @@ def plain_text(text_html: str | None) -> str:
     return html.unescape(TAG_RE.sub(" ", (text_html or "").replace("<br>", "\n"))).strip()
 
 
+def item_text(item: dict) -> str:
+    """Text of a feed item for the LLM: the combined news when duplicates were merged, else the post."""
+    return item.get("merged_text") or plain_text(item.get("text_html"))
+
+
 def _also_in(copies: list[Post]) -> list[dict[str, str | None]]:
     """Other channels that posted the same news (removed duplicates), for the item card."""
     return [
         {"channel": c.channel["title"], "username": c.channel.get("username"), "link": c.link}
         for c in copies
     ]
+
+
+def _source(post: Post, media: list[dict[str, str]]) -> dict[str, Any]:
+    """An original post a combined news item was made of, shown in the "Sources" window."""
+    return {
+        "channel": post.channel["title"],
+        "username": post.channel.get("username"),
+        "avatar": post.channel.get("avatar"),
+        "link": post.link,
+        "posted_at": post.posted_at.isoformat(),
+        "text_html": post.text_html,
+        "media": media,
+    }
 
 
 def default_since() -> datetime:
@@ -102,6 +120,7 @@ class DigestRunner:
         self.llm = llm
         self.state = Progress()
         self._task: asyncio.Task | None = None
+        self._llm_ok = True  # the LLM failed during this run: skip further optional calls
 
     @property
     def running(self) -> bool:
@@ -150,6 +169,7 @@ class DigestRunner:
             period_to=until.isoformat(),
             started_at=time.monotonic(),
         )
+        self._llm_ok = True
         self._task = asyncio.create_task(self._run(digest_id, channels, rules, until))
         return digest_id
 
@@ -172,7 +192,7 @@ class DigestRunner:
         if ids:
             marks = ",".join("?" * len(ids))
             items = db.query(
-                "SELECT id, channel_title, text_html FROM digest_items "
+                "SELECT id, channel_title, text_html, merged_text FROM digest_items "
                 f"WHERE digest_id = ? AND decision = ? AND restored = ? AND id IN ({marks}) ORDER BY posted_at, id",
                 (digest_id, Decision.SHOW, ItemRestored.NO, *ids),
             )
@@ -204,7 +224,7 @@ class DigestRunner:
         async def worker(item: dict) -> None:
             async with semaphore:
                 decision, reason, rule_id, relevance = await self._evaluate(
-                    plain_text(item["text_html"]), item["channel_title"], rules, profile,
+                    item_text(item), item["channel_title"], rules, profile,
                 )
                 if decision == Decision.HIDE:
                     db.execute(
@@ -303,7 +323,7 @@ class DigestRunner:
         return posts, fetched
 
     async def _dedup(self, posts: list[Post]) -> list[tuple[Post, list[Post]]]:
-        """Drop copies of the same news from other channels; the earliest post is kept.
+        """Group copies of the same news from other channels under the fullest post.
 
         Sure copies are found by text overlap; borderline ones (rewritten, translated) are
         confirmed by the LLM. If the LLM fails, borderline posts are simply kept.
@@ -318,11 +338,8 @@ class DigestRunner:
             )
             for post in posts
         ]
-        llm_ok = True
-
         async def confirm(kept: int, candidate: int) -> bool:
-            nonlocal llm_ok
-            if not llm_ok:
+            if not self._llm_ok:
                 return False
             first, second = posts[kept], posts[candidate]
             try:
@@ -331,7 +348,7 @@ class DigestRunner:
                 )
             except LLMError as e:
                 log.warning("duplicate check skipped, LLM failed: %s", e)
-                llm_ok = False
+                self._llm_ok = False
                 return False
 
         groups = await dedup.group_duplicates(prints, confirm)
@@ -373,19 +390,28 @@ class DigestRunner:
         self, digest_id: int, post: Post, rules: list[dict], profile: str | None, copies: list[Post] | None = None,
     ) -> None:
         st = self.state
-        decision, reason, rule_id, relevance = await self._evaluate(post.text_plain, post.channel["title"], rules, profile)
+        copies = copies or []
+        merged_text = await self._combine(post, copies) if copies else None
+        decision, reason, rule_id, relevance = await self._evaluate(
+            merged_text or post.text_plain, post.channel["title"], rules, profile,
+        )
 
         # Media is kept for hidden items too: "Wrongly hidden" brings them back intact.
-        media = await self.telegram.download_media(
-            post,
-            settings.media_dir / "digests" / str(digest_id),
-            f"/media/digests/{digest_id}",
-        )
+        media = await self._media(digest_id, post)
+        sources = None
+        if copies:
+            members = sorted([post, *copies], key=lambda p: p.posted_at)
+            source_media = {id(post): media}
+            for copy in copies:
+                source_media[id(copy)] = await self._media(digest_id, copy)
+            sources = [_source(member, source_media[id(member)]) for member in members]
+            # The fullest post may have no pictures while a copy does.
+            media = media or next((m for m in source_media.values() if m), [])
 
         db.execute(
             "INSERT INTO digest_items(digest_id, channel_title, channel_username, channel_avatar, message_id, "
-            "posted_at, text_html, link, media, decision, reason, rule_id, personal_relevance, also_in) "
-            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "posted_at, text_html, link, media, decision, reason, rule_id, personal_relevance, also_in, "
+            "merged_text, sources) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 digest_id,
                 post.channel["title"],
@@ -401,6 +427,8 @@ class DigestRunner:
                 rule_id,
                 relevance,
                 json.dumps(_also_in(copies), ensure_ascii=False) if copies else None,
+                merged_text,
+                json.dumps(sources, ensure_ascii=False) if sources else None,
             ),
         )
         st.processed += 1
@@ -408,6 +436,28 @@ class DigestRunner:
             st.shown += 1
         else:
             st.hidden += 1
+
+    async def _media(self, digest_id: int, post: Post) -> list[dict[str, str]]:
+        # Per channel folder: message ids of different channels collide.
+        folder = f"{digest_id}/{post.channel['id']}"
+        return await self.telegram.download_media(
+            post, settings.media_dir / "digests" / folder, f"/media/digests/{folder}",
+        )
+
+    async def _combine(self, post: Post, copies: list[Post]) -> str | None:
+        """One news text from the post and its copies; None (the fullest post is shown) if the LLM fails."""
+        if not self._llm_ok:
+            return None
+        members = sorted([post, *copies], key=lambda p: p.posted_at)
+        texts = [(m.text_plain, m.channel["title"]) for m in members if m.text_plain.strip()]
+        if len(texts) < 2:
+            return None
+        try:
+            return await self.llm.combine_news(texts)
+        except LLMError as e:
+            log.warning("duplicates of %s not combined, LLM failed: %s", post.channel["title"], e)
+            self._llm_ok = False
+            return None
 
     @staticmethod
     def _cleanup_old() -> None:

@@ -4,7 +4,7 @@ A local morning digest of Telegram channels, filtered by a local AI model (LM St
 Runs in Docker on macOS, Windows and Linux. The UI is available in English and Russian.
 
 - collects posts from the last successful fetch up to now, so no news is lost however often you press the button (the first time and for new channels it starts at 00:00 yesterday; a cancelled or failed digest doesn't move the mark);
-- duplicates are removed: the same news reposted by several channels (reworded, translated between Ukrainian and Russian, with other emojis and signatures, or forwarded) is shown once — the fullest version, with “Also in: …” links to the other channels;
+- duplicates are combined: the same news posted by several channels (reworded, translated between Ukrainian and Russian, with other emojis and signatures, or forwarded) becomes one item. The AI writes a short structured text with the facts of all copies; the **Sources (N)** button under it opens the original posts. If the AI is unavailable, the fullest copy is shown;
 - the AI checks every post against your rules: show or hide;
 - real-time progress: collected / processed / shown / hidden, elapsed / remaining / total;
 - the feed goes from oldest to newest: images, text, channel, time, link to the post;
@@ -81,7 +81,9 @@ How duplicates are found (`app/dedup.py`), before the rules are applied:
 3. Posts from different channels are duplicates when most of the shorter one is found in the longer one
    (word pairs or words). A much longer post (a roundup) is never a duplicate of a short one.
 4. Borderline pairs posted within 12 hours that share names, numbers and key words (rewritten or translated news)
-   are confirmed by the AI. If LM Studio is unavailable, they are kept as separate posts.
+   are confirmed by the AI (same event, even if one post has more details). If LM Studio is unavailable, they are kept as separate posts.
+5. A group of copies is combined by the AI into one text: every fact of every copy, both versions where the sources
+   disagree. Filter rules check the combined text.
 
 Posts of one channel are never merged unless their text is identical.
 

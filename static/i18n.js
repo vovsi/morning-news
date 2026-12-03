@@ -107,6 +107,8 @@ const I18N = {
     "post.dislike": "Don't show similar",
     "post.open_tg": "Open in Telegram",
     "post.also_in": "Also in:",
+    "post.sources": "Sources ({n}):",
+    "sources.title": "Original posts",
 
     "empty.tg_title": "Connect Telegram",
     "empty.tg_text": "Sign in to Telegram to collect news.",
@@ -332,6 +334,8 @@ const I18N = {
     "post.dislike": "Не показывать похожее",
     "post.open_tg": "Открыть в Telegram",
     "post.also_in": "Также в:",
+    "post.sources": "Источники ({n}):",
+    "sources.title": "Оригинальные новости",
 
     "empty.tg_title": "Подключите Telegram",
     "empty.tg_text": "Чтобы собирать новости, авторизуйтесь в Telegram.",

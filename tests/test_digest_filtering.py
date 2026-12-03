@@ -120,6 +120,13 @@ class DedupLLM:
             raise LLMError("LM Studio is unavailable")
         return True
 
+    async def combine_news(self, posts):
+        self.calls += 1
+        if self.fail:
+            raise LLMError("LM Studio is unavailable")
+        self.combined = posts
+        return "Беларусь готова пропускать украинское зерно транзитом.\n• Источник: МИД, Reuters"
+
 
 OTHER = {"id": 2, "tg_id": 200, "title": "Другой канал", "username": "other"}
 
@@ -154,6 +161,46 @@ def test_dedup_keeps_earliest_post_and_remembers_copies():
     assert json.loads(item["also_in"]) == [
         {"channel": "Город", "username": "city", "link": "https://t.me/city/1"},
     ]
+    # Copies are combined into one text, in posting order; the originals are kept for the "Sources" window.
+    assert [channel for _, channel in llm.combined] == ["Город", "Другой канал"]
+    assert item["merged_text"].startswith("Беларусь готова")
+    sources = json.loads(item["sources"])
+    assert [(src["channel"], src["link"]) for src in sources] == [
+        ("Город", "https://t.me/city/1"), ("Другой канал", "https://t.me/other/2"),
+    ]
+    assert sources[0]["text_html"].startswith("Беларусь")
+
+
+def test_combined_text_is_filtered():
+    rule_id = _rule()
+    seen = []
+
+    class CombineAndDecide(DedupLLM):
+        async def decide(self, text, channel_title, rules, profile):
+            seen.append(text)
+            return parse_verdict(json.dumps({"matched_rule_ids": [rule_id], "personal_relevance": 0, "reason": ""}))
+
+    runner = DigestRunner(FakeTelegram(), CombineAndDecide())
+    posts = _posts()
+    digest_id = _digest()
+    rules = db.query("SELECT id, rule FROM filters WHERE active = ?", (RuleState.ACTIVE,))
+    asyncio.run(runner._process(digest_id, posts[1], rules, None, [posts[0]]))
+    item = db.query_one("SELECT * FROM digest_items WHERE digest_id = ?", (digest_id,))
+    assert seen == [item["merged_text"]]
+    assert item["decision"] == Decision.HIDE
+
+
+def test_combine_failure_keeps_fullest_post():
+    llm = DedupLLM(fail=True)
+    runner = DigestRunner(FakeTelegram(), llm)
+    posts = _posts()
+    digest_id = _digest()
+    asyncio.run(runner._process(digest_id, posts[1], [], None, [posts[0]]))
+    asyncio.run(runner._process(digest_id, posts[2], [], None, [posts[0]]))
+    items = db.query("SELECT * FROM digest_items WHERE digest_id = ? ORDER BY id", (digest_id,))
+    assert [item["merged_text"] for item in items] == [None, None]
+    assert all(len(json.loads(item["sources"])) == 2 for item in items)
+    assert llm.calls == 1  # gives up after the first failure
 
 
 def test_dedup_without_llm_keeps_borderline_posts():

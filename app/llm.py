@@ -86,6 +86,22 @@ PROMPTS: dict[str, dict] = {
             "Без рекламы, ссылок, эмодзи и призывов подписаться. "
             "Ответь только текстом пересказа."
         ),
+        "combine": (
+            "Ты объединяешь несколько постов из разных Telegram-каналов об одном и том же событии в одну новость. "
+            "Собери факты из всех постов: если в одном посте есть подробности, цифры, имена, место, время, "
+            "которых нет в других, — обязательно включи их. Повторы убери. "
+            "Используй только факты из постов: ничего не додумывай, не добавляй оценок и выводов, "
+            "не дописывай имена, должности, даты и связи, которых нет в постах. "
+            "Сохраняй точность формулировок: «заявил» не превращай в «доказано», слухи оставляй слухами. "
+            "Подпись канала или агентства в конце поста — это источник, а не участник события. "
+            "Если источники расходятся в цифрах или фактах — укажи оба варианта. "
+            "Пиши кратко и структурированно: первая строка — суть новости одним предложением; затем, если есть "
+            "важные подробности, 1–5 коротких пунктов, каждый с новой строки и с «• » в начале; "
+            "пункты не повторяют первую строку. "
+            "Без рекламы, ссылок, эмодзи, подписей каналов и призывов подписаться. "
+            "Пиши на языке постов; если посты на разных языках — на русском. Ответь только текстом новости."
+        ),
+        "source_post": "ПОСТ {n} (канал «{channel}»)",
         "hints": {
             RuleKind.TOPIC: "Скрывать эту ТЕМУ (о чём новость), из любых каналов.",
             RuleKind.SOURCE: "Скрывать новости ЭТОГО ИСТОЧНИКА — канала «{channel}»; назови канал в правиле.",
@@ -161,6 +177,23 @@ PROMPTS: dict[str, dict] = {
             "(“after that”, “because of”) unless the text does. No ads, links, emojis or calls to subscribe. "
             "Reply with the summary text only."
         ),
+        "combine": (
+            "You combine several posts from different Telegram channels about the same event into one news item. "
+            "Gather the facts from all posts: if one post has details, numbers, names, place or time missing "
+            "in the others, be sure to include them. Drop repetitions. "
+            "Use only facts from the posts: don't make anything up, don't add opinions or conclusions, "
+            "don't add names, titles, dates or links that the posts don't have. "
+            "Keep wording precise: “claimed” must not become “proven”, rumors stay rumors. "
+            "A channel or agency signature at the end of a post is a source, not a part of the event. "
+            "If the sources disagree on numbers or facts, give both versions. "
+            "Be short and structured: the first line is the gist of the news in one sentence; then, if there are "
+            "important details, 1–5 short points, each on a new line starting with “• ”; "
+            "the points don't repeat the first line. "
+            "No ads, links, emojis, channel signatures or calls to subscribe. "
+            "Write in the language of the posts; if they are in different languages, in English. "
+            "Reply with the news text only."
+        ),
+        "source_post": "POST {n} (channel “{channel}”)",
         "hints": {
             RuleKind.TOPIC: "Hide this TOPIC (what the post is about), from any channel.",
             RuleKind.SOURCE: "Hide news from THIS SOURCE — the channel “{channel}”; name the channel in the rule.",
@@ -183,10 +216,9 @@ DUPLICATE_SYSTEM = (
     "2. same_event — true only if event_1 and event_2 are literally the same event. Two different events "
     "with a common cause, place or topic are NOT the same (\"power outages in Kyiv\" and \"transport "
     "stopped in Kyiv\" are different events).\n"
-    "3. new_facts — true if post 2 reports an important fact missing in post 1 (another event, casualties, "
-    "a new decision). Wording, emojis, a source name, a link or a translation are not new facts.\n"
-    "Reply strictly with JSON: {\"event_1\": \"...\", \"event_2\": \"...\", "
-    "\"same_event\": true|false, \"new_facts\": true|false}."
+    "Extra details about the same event (casualties, numbers, quotes) don't make it another event: "
+    "such posts are combined into one news item later.\n"
+    "Reply strictly with JSON: {\"event_1\": \"...\", \"event_2\": \"...\", \"same_event\": true|false}."
 )
 
 DUPLICATE_SCHEMA = {
@@ -195,14 +227,12 @@ DUPLICATE_SCHEMA = {
         "event_1": {"type": "string"},
         "event_2": {"type": "string"},
         "same_event": {"type": "boolean"},
-        "new_facts": {"type": "boolean"},
     },
-    "required": ["event_1", "event_2", "same_event", "new_facts"],
+    "required": ["event_1", "event_2", "same_event"],
     "additionalProperties": False,
 }
 DUPLICATE_MAX_CHARS = 1500
 SAME_EVENT_RE = re.compile(r'"same_event"\s*:\s*(true|false)', re.I)
-NEW_FACTS_RE = re.compile(r'"new_facts"\s*:\s*(true|false)', re.I)
 
 QUOTES = "\"«»“”"
 
@@ -430,7 +460,7 @@ class LLMService:
         return result
 
     async def same_news(self, first: str, first_channel: str, second: str, second_channel: str) -> bool:
-        """Does the second post repeat the news of the first one (possibly reworded or translated)?"""
+        """Is the second post about the same event as the first one (reworded, translated, with more details)?"""
         async def ask(limit: int) -> str:
             user = (
                 f"POST 1 (channel “{first_channel}”):\n\"\"\"\n{first[:limit]}\n\"\"\"\n\n"
@@ -440,10 +470,29 @@ class LLMService:
 
         longest = first if len(first) >= len(second) else second
         raw = await _shrinking(longest, DUPLICATE_MAX_CHARS, lambda post: ask(len(post)))
-        same_event, new_facts = SAME_EVENT_RE.search(raw), NEW_FACTS_RE.search(raw)
-        if not same_event or not new_facts:
+        same_event = SAME_EVENT_RE.search(raw)
+        if not same_event:
             raise LLMError(t("llm.parse_failed", error=raw[:200]))
-        return same_event.group(1).lower() == "true" and new_facts.group(1).lower() == "false"
+        return same_event.group(1).lower() == "true"
+
+    async def combine_news(self, posts: list[tuple[str, str]]) -> str:
+        """One short news text from copies of the same news: [(text, channel title)], every fact kept."""
+        p = _prompts()
+        per_post = max(MIN_POST_CHARS, settings.llm_max_post_chars // max(1, len(posts)))
+        longest = max((text for text, _ in posts), key=len, default="")
+
+        async def ask(cut: str) -> str:
+            limit = len(cut)
+            user = "\n\n".join(
+                f"{p['source_post'].format(n=n, channel=channel)}:\n\"\"\"\n{text[:limit]}\n\"\"\""
+                for n, (text, channel) in enumerate(posts, 1)
+            )
+            return await self.chat(p["combine"], user)
+
+        text = (await _shrinking(longest, per_post, ask)).strip().strip(QUOTES).strip()
+        if not text:
+            raise LLMError(t("llm.empty"))
+        return text
 
     async def decide(self, text: str, channel_title: str, rules: list[dict], profile: str | None) -> Verdict:
         """Ask which rules match the item and how personally relevant it is.

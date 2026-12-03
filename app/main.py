@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from . import db
 from .config import settings
 from .db import ChannelState, Decision, DigestStatus, FastFilter, ItemRestored, RuleKind, RuleState, SettingKey
-from .digest import DigestError, DigestRunner, plain_text
+from .digest import DigestError, DigestRunner, item_text, plain_text
 from .i18n import HEADER as LANG_HEADER, set_lang, t
 from .llm import LLMError, LLMService
 from .telegram import TelegramError, TelegramService
@@ -379,7 +379,7 @@ async def items_suggest_rule(item_id: int, body: SuggestRuleIn):
     _check_kind(body.kind)
     item = _get_item(item_id)
     text = await llm.suggest_rule(
-        body.kind, plain_text(item["text_html"]), item["channel_title"], db.get_setting(SettingKey.PROFILE),
+        body.kind, item_text(item), item["channel_title"], db.get_setting(SettingKey.PROFILE),
     )
     return {"kind": body.kind, "text": text}
 
@@ -389,7 +389,7 @@ async def items_summary(item_id: int):
     item = _get_item(item_id)
     if item["summary"]:
         return {"item_id": item_id, "summary": item["summary"]}
-    text = plain_text(item["text_html"])
+    text = item_text(item)
     if not text:
         raise HTTPException(400, t("api.item_no_text"))
     summary = await llm.summarize_post(text, item["channel_title"])
@@ -404,7 +404,7 @@ async def filters_from_item(body: RuleFromItemIn):
     if not text:
         raise HTTPException(400, t("api.rule_empty"))
     item = _get_item(body.item_id)
-    snippet = plain_text(item["text_html"])[:160]
+    snippet = item_text(item)[:160]
     filter_id = db.execute(
         "INSERT INTO filters(source_text, rule, created_at, kind, source_channel, active, hits) "
         "VALUES(?, ?, ?, ?, ?, ?, ?)",
@@ -556,6 +556,7 @@ def _digest_payload(digest: dict | None):
     for item in items:
         item["media"] = json.loads(item["media"] or "[]")
         item["also_in"] = json.loads(item["also_in"] or "[]")
+        item["sources"] = json.loads(item["sources"] or "[]")
         item["hidden"] = item["decision"] == Decision.HIDE
         item["seen"] = item["seen_at"] is not None
         item["rule_needs_review"] = (item["rule_false_hides"] or 0) >= settings.rule_false_hides_warn
