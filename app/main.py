@@ -603,4 +603,4 @@ async def index():
 
 @app.get("/favicon.ico", include_in_schema=False)
 async def favicon():
-    return FileResponse(STATIC_DIR / "favicon.svg", media_type="image/svg+xml")
+    return FileResponse(STATIC_DIR / "favicon-32.png", media_type="image/png")
