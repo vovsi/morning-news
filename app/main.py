@@ -264,6 +264,11 @@ async def filters_add(body: FilterIn):
     return _get_rule(filter_id)
 
 
+@app.get("/api/filters/{filter_id}", summary="One filter rule with statistics")
+async def filters_get(filter_id: int):
+    return _get_rule(filter_id)
+
+
 @app.put("/api/filters/{filter_id}", summary="Edit a filter rule manually")
 async def filters_update(filter_id: int, body: FilterPatch):
     rule = body.rule.strip()

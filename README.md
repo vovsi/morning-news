@@ -70,7 +70,7 @@ the post is shown unfiltered and the error is logged.
 
 Hidden posts are not deleted: at the bottom of the feed there's a collapsed **Hidden: N** block with the reason (the rule text)
 and a **Wrongly hidden** button, which brings the post back and increments the rule's error counter. After
-`RULE_FALSE_HIDES_WARN` (2) such cases the app suggests editing or disabling the rule. **Settings → My rules** shows
+`RULE_FALSE_HIDES_WARN` (2) such cases a window with the rule opens right away: edit, keep or delete it. **Settings → My rules** shows
 statistics (hidden / wrongly hidden) and “Disable / Delete” buttons; editing the text resets the “wrongly hidden” counter.
 
 How duplicates are found (`app/dedup.py`), before the rules are applied:

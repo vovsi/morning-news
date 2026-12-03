@@ -353,7 +353,7 @@ function hideReason(item) {
     <div class="rule-review">
       <i data-lucide="lightbulb"></i>
       <span class="grow">${esc(t("hide.review", { times: times(item.rule_false_hides) }))}</span>
-      <button class="btn small" data-rule-edit><i data-lucide="pencil"></i>${esc(t("common.edit"))}</button>
+      <button class="btn small" data-rule-edit="${item.rule_id}"><i data-lucide="pencil"></i>${esc(t("common.edit"))}</button>
       ${item.rule_active ? `<button class="btn small" data-rule-off="${item.rule_id}"><i data-lucide="power"></i>${esc(t("common.disable"))}</button>` : ""}
     </div>` : "";
   return `
@@ -612,13 +612,52 @@ async function restoreItem(button) {
     const r = await api("POST", `/api/items/${id}/restore`);
     await animateOut(id);
     await reloadCurrent();
-    if (r.rule?.needs_review && r.rule.active) {
-      toast(t("restore.review", { rule: r.rule.rule, times: times(r.rule.false_hides) }), "info",
-        { label: t("restore.to_rules"), onClick: () => showView("settings", "prefs") });
-    } else {
-      toast(t("restore.done"), "success");
-    }
+    toast(t("restore.done"), "success");
+    if (r.rule?.needs_review && r.rule.active) openRuleReview(r.rule);
   });
+}
+
+/* Window with the rule that keeps hiding the wrong news: edit, keep or delete it right here. */
+function openRuleReview(rule) {
+  const body = $("#review-body");
+  body.innerHTML = `
+    <p class="muted">${esc(t("review.text", { times: times(rule.false_hides) }))}</p>
+    <textarea id="review-text" rows="3">${esc(rule.rule)}</textarea>
+    <div class="rule-meta">
+      <span class="badge" title="${esc(t("filters.hits_title"))}"><i data-lucide="eye-off"></i>${esc(t("filters.hits", { n: rule.hits }))}</span>
+      <span class="badge warn" title="${esc(t("filters.false_title"))}"><i data-lucide="undo-2"></i>${esc(t("filters.false", { n: rule.false_hides }))}</span>
+    </div>
+    <div class="row end">
+      <button class="btn danger" id="review-del"><i data-lucide="trash-2"></i>${esc(t("common.delete"))}</button>
+      <button class="btn" data-close><i data-lucide="check"></i>${esc(t("review.keep"))}</button>
+      <button class="btn primary" id="review-save" disabled><i data-lucide="pencil"></i>${esc(t("common.save"))}</button>
+    </div>`;
+  $("#review-modal").classList.remove("hidden");
+  icons();
+  const text = $("#review-text");
+  text.oninput = () => { $("#review-save").disabled = !text.value.trim() || text.value.trim() === rule.rule; };
+  text.onkeydown = e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !$("#review-save").disabled) $("#review-save").click(); };
+  $("#review-save").onclick = e => withBusy(e.currentTarget, async () => {
+    await api("PUT", `/api/filters/${rule.id}`, { rule: text.value });
+    closeRuleReview();
+    toast(t("filters.saved"), "success");
+    await reloadCurrent();
+  });
+  $("#review-del").onclick = e => withBusy(e.currentTarget, async () => {
+    if (!confirm(t("filters.delete_confirm"))) return;
+    await api("DELETE", `/api/filters/${rule.id}`);
+    closeRuleReview();
+    toast(t("review.deleted"), "success");
+    await reloadCurrent();
+  });
+}
+
+function closeRuleReview() {
+  $("#review-modal").classList.add("hidden");
+}
+
+async function editRule(button) {
+  await withBusy(button, async () => openRuleReview(await api("GET", `/api/filters/${button.dataset.ruleEdit}`)));
 }
 
 async function disableRule(button) {
@@ -1148,6 +1187,7 @@ function bind() {
   $("#btn-merge").onclick = openMerge;
   $("#merge-modal").onclick = e => { if (e.target.id === "merge-modal" || e.target.closest("[data-close]")) closeMergeModal(); };
   $("#rule-modal").onclick = e => { if (e.target.id === "rule-modal" || e.target.closest("[data-close]")) closeRuleModal(); };
+  $("#review-modal").onclick = e => { if (e.target.id === "review-modal" || e.target.closest("[data-close]")) closeRuleReview(); };
 
   $("#feed").onclick = e => {
     const action = e.target.closest("[data-summary], [data-sources], [data-dislike], [data-restore], [data-rule-off], [data-rule-edit]");
@@ -1157,7 +1197,7 @@ function bind() {
       else if (action.dataset.dislike) openDislikeMenu(action);
       else if (action.dataset.restore) restoreItem(action);
       else if (action.dataset.ruleOff) disableRule(action);
-      else showView("settings", "prefs");
+      else editRule(action);
       return;
     }
     const media = e.target.closest("[data-full]");
@@ -1187,6 +1227,7 @@ function bind() {
       $("#modal").classList.add("hidden");
       closeDislikeMenu();
       closeRuleModal();
+      closeRuleReview();
     }
   };
 }
