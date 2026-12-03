@@ -167,6 +167,7 @@ textarea { resize: vertical; }
 
 /* ---------- feed ---------- */
 .feed { display: flex; flex-direction: column; gap: 16px; max-width: 720px; margin: 0 auto; }
+.digest-bar.hidden + .feed { margin-top: 24px; }
 .post { padding: 0; overflow: hidden; }
 .post.is-hidden { opacity: .6; border-style: dashed; }
 .post-head { display: flex; align-items: center; gap: 12px; padding: 14px 18px; }
