@@ -500,7 +500,8 @@ function emptyState() {
 
 /* ---------------- feed: "Don't show similar" ---------------- */
 
-const dislike = { itemId: null, kind: null, token: 0 };
+// similar: an existing rule on the same topic; texts: rule text per mode ("extend" it or create "new").
+const dislike = { itemId: null, kind: null, token: 0, similar: null, mode: "new", texts: {} };
 
 function findItem(id) {
   return state.current?.items.find(i => i.id === Number(id));
@@ -545,15 +546,29 @@ async function suggestRule() {
   try {
     const r = await api("POST", `/api/items/${dislike.itemId}/suggest_rule`, { kind: dislike.kind });
     if (token !== dislike.token) return;
-    body.innerHTML = `
+    dislike.similar = r.similar;
+    dislike.mode = r.similar ? "extend" : "new";
+    dislike.texts = { new: r.text, extend: r.similar?.extended };
+    const similar = r.similar ? `
+      <div class="callout"><i data-lucide="copy"></i><p>${esc(t("rule.similar_found"))}<br><b>${esc(r.similar.rule)}</b></p></div>
+      <div class="rule-modes">
+        <label><input type="radio" name="rule-mode" value="extend" checked> ${esc(t("rule.mode_extend"))}</label>
+        <label><input type="radio" name="rule-mode" value="new"> ${esc(t("rule.mode_new"))}</label>
+      </div>` : "";
+    body.innerHTML = `${similar}
       <p class="muted">${esc(t("rule.editable"))}</p>
-      <textarea id="rule-text" rows="3">${esc(r.text)}</textarea>
+      <textarea id="rule-text" rows="3">${esc(dislike.texts[dislike.mode])}</textarea>
       <div class="row end">
         <button class="btn" data-close><i data-lucide="x"></i>${esc(t("common.cancel"))}</button>
         <button class="btn primary" id="rule-save"><i data-lucide="check"></i><span>${esc(t("common.save"))}</span></button>
       </div>`;
     icons();
     const text = $("#rule-text");
+    $$("input[name=rule-mode]", body).forEach(radio => radio.onchange = () => {
+      dislike.texts[dislike.mode] = text.value;  // keep edits when switching back
+      dislike.mode = radio.value;
+      text.value = dislike.texts[dislike.mode];
+    });
     text.focus();
     text.setSelectionRange(text.value.length, text.value.length);
     text.onkeydown = e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("#rule-save").click(); };
@@ -592,16 +607,17 @@ async function saveRule() {
   const text = $("#rule-text").value.trim();
   if (!text) { toast(t("rule.empty"), "error"); return; }
   const itemId = dislike.itemId;
-  const r = await api("POST", "/api/filters/from_item", { item_id: itemId, kind: dislike.kind, text });
+  const extend_rule_id = dislike.mode === "extend" ? dislike.similar.id : null;
+  const r = await api("POST", "/api/filters/from_item", { item_id: itemId, kind: dislike.kind, text, extend_rule_id });
   closeRuleModal();
   await animateOut(itemId);
   await reloadCurrent();
-  toast(t("rule.hidden_toast"), "success", {
+  toast(t(extend_rule_id ? "rule.extended_toast" : "rule.hidden_toast"), "success", {
     label: t("common.undo"),
     onClick: async () => {
-      await api("POST", `/api/filters/${r.rule.id}/undo`, { item_id: itemId });
+      await api("POST", `/api/filters/${r.rule.id}/undo`, { item_id: itemId, previous_rule: r.previous_rule ?? null });
       await reloadCurrent();
-      toast(t("rule.undone"));
+      toast(t(extend_rule_id ? "rule.extend_undone" : "rule.undone"));
     },
   });
 }
@@ -978,6 +994,7 @@ async function openMerge() {
       <div class="merge-group" data-group="${i}">
         <label class="switch"><input type="checkbox" checked><span class="slider"></span>${esc(t("merge.group", { n: g.rule_ids.length }))}</label>
         <textarea rows="2">${esc(g.rule)}</textarea>
+        ${g.note ? `<p class="merge-note"><i data-lucide="triangle-alert"></i>${esc(g.note)}</p>` : ""}
         <ul class="merge-sources muted">${g.sources.map(src => `<li>${esc(src.rule)}</li>`).join("")}</ul>
       </div>`).join("")}
     <div class="row end">

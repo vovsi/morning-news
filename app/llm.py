@@ -69,14 +69,28 @@ PROMPTS: dict[str, dict] = {
         "merge": (
             "Ты сокращаешь список правил фильтра новостной ленты. Каждое правило — что скрывать, "
             "у каждого номер в квадратных скобках. Разложи ВСЕ правила по группам: в одну группу попадают правила "
-            "на одну тему — повторы, пересекающиеся правила, частные случаи общего правила "
-            "(например: реклама/розыгрыши/опросы; фондовый рынок/акции/облигации; коррупция/скандалы чиновников). "
+            "на ОДНУ тему — повторы, пересекающиеся правила, частные случаи общего правила "
+            "(например: реклама/розыгрыши/опросы; фондовый рынок/акции/облигации; графики отключений света). "
+            "Разные темы в одну группу не клади, даже если обе скрываются (дроны и спорт — разные группы). "
             "Правило, которому нет пары, — отдельная группа из одного номера. Каждый номер — ровно в одной группе.\n"
-            "Для каждой группы напиши одно правило: начинается с «Не показывать:», до 40 слов, перечисляет все темы "
+            "Для каждой группы напиши одно правило: начинается с «Не показывать:», до 30 слов, перечисляет все темы "
             "и примеры из исходных правил группы, чтобы скрывалось всё, что скрывали они. "
-            "Исключения («кроме …», «вне моего района») сохраняй только если они есть во ВСЕХ правилах группы, "
-            "иначе такие правила не объединяй. Ничего не добавляй от себя.\n"
-            "Ответь строго JSON: {\"groups\": [{\"rule_ids\": [номера], \"rule\": \"текст\"}]}."
+            "Если у правил группы разные исключения («кроме …», «вне моего района»), сохрани их все: "
+            "объединённое правило не должно скрывать то, что хоть одно правило группы явно разрешает показывать. "
+            "Ничего не добавляй от себя.\n"
+            "note — одно короткое предложение, если в группе правила противоречили друг другу или объединённое "
+            "правило скрывает меньше, чем какое-то из исходных (например, исключение стало общим); иначе пустая строка.\n"
+            "Ответь строго JSON: {\"groups\": [{\"rule_ids\": [номера], \"rule\": \"текст\", \"note\": \"текст\"}]}."
+        ),
+        "similar": (
+            "Ты следишь, чтобы правила фильтра новостной ленты не повторялись. Даны существующие правила "
+            "(номер в квадратных скобках) и НОВОЕ правило. Если новое правило на ту же тему, что одно из существующих "
+            "(повтор, частный случай, близкая тема — например, ещё один вид рекламы или ещё одна страна в правиле "
+            "о зарубежной политике), верни номер этого правила в rule_id и в rule — это существующее правило, "
+            "дополненное новым: начинается с «Не показывать:», до 30 слов, сохраняет все темы, примеры и исключения "
+            "существующего и добавляет новое. Ничего не добавляй от себя.\n"
+            "Если подходящего правила нет или тема другая — rule_id 0 и пустой rule.\n"
+            "Ответь строго JSON: {\"rule_id\": номер, \"rule\": \"текст\"}."
         ),
         "summary": (
             "Ты кратко пересказываешь новость из Telegram-канала. Передай только суть: что произошло, "
@@ -112,6 +126,7 @@ PROMPTS: dict[str, dict] = {
         },
         "what_to_hide": "ЧТО СКРЫВАТЬ",
         "rules": "ПРАВИЛА",
+        "new_rule": "НОВОЕ ПРАВИЛО",
         "about_user": "О ПОЛЬЗОВАТЕЛЕ",
         "post": "НОВОСТЬ (канал «{channel}»)",
         "no_text": "(без текста)",
@@ -160,15 +175,29 @@ PROMPTS: dict[str, dict] = {
         ),
         "merge": (
             "You shorten the list of news feed filter rules. Each rule says what to hide and has a number "
-            "in square brackets. Put ALL rules into groups: one group holds rules on one topic — repeats, "
+            "in square brackets. Put ALL rules into groups: one group holds rules on ONE topic — repeats, "
             "overlapping rules, special cases of a general rule "
-            "(e.g. ads/giveaways/polls; stock market/shares/bonds; corruption/officials' scandals). "
+            "(e.g. ads/giveaways/polls; stock market/shares/bonds; power outage schedules). "
+            "Don't put different topics into one group, even if both are hidden (drones and sports are different groups). "
             "A rule with no pair is a group of one number. Every number goes into exactly one group.\n"
-            "For each group write one rule: it starts with “Don't show:”, is up to 40 words and lists all topics "
+            "For each group write one rule: it starts with “Don't show:”, is up to 30 words and lists all topics "
             "and examples of the group's original rules, so everything they hid stays hidden. "
-            "Keep exceptions (“except …”, “outside my district”) only if ALL rules of the group have them, "
-            "otherwise don't merge such rules. Add nothing of your own.\n"
-            "Reply strictly with JSON: {\"groups\": [{\"rule_ids\": [numbers], \"rule\": \"text\"}]}."
+            "If the group's rules have different exceptions (“except …”, “outside my district”), keep them all: "
+            "the merged rule must not hide what any rule of the group explicitly allows to show. "
+            "Add nothing of your own.\n"
+            "note — one short sentence if the group's rules contradicted each other or the merged rule hides less "
+            "than one of the originals (e.g. an exception became common); otherwise an empty string.\n"
+            "Reply strictly with JSON: {\"groups\": [{\"rule_ids\": [numbers], \"rule\": \"text\", \"note\": \"text\"}]}."
+        ),
+        "similar": (
+            "You keep news feed filter rules from repeating. You get the existing rules (number in square brackets) "
+            "and a NEW rule. If the new rule is on the same topic as one of the existing ones (a repeat, a special case, "
+            "a close topic — e.g. one more kind of ads or one more country in a rule about foreign politics), return "
+            "that rule's number in rule_id and in rule — the existing rule extended with the new one: it starts with "
+            "“Don't show:”, is up to 30 words, keeps all topics, examples and exceptions of the existing rule and adds "
+            "the new one. Add nothing of your own.\n"
+            "If there is no such rule or the topic differs — rule_id 0 and an empty rule.\n"
+            "Reply strictly with JSON: {\"rule_id\": number, \"rule\": \"text\"}."
         ),
         "summary": (
             "You briefly retell a post from a Telegram channel. Give only the gist: what happened, "
@@ -204,6 +233,7 @@ PROMPTS: dict[str, dict] = {
         },
         "what_to_hide": "WHAT TO HIDE",
         "rules": "RULES",
+        "new_rule": "NEW RULE",
         "about_user": "ABOUT THE USER",
         "post": "POST (channel “{channel}”)",
         "no_text": "(no text)",
@@ -259,8 +289,9 @@ MERGE_SCHEMA = {
                 "properties": {
                     "rule_ids": {"type": "array", "items": {"type": "integer"}},
                     "rule": {"type": "string"},
+                    "note": {"type": "string"},
                 },
-                "required": ["rule_ids", "rule"],
+                "required": ["rule_ids", "rule", "note"],
                 "additionalProperties": False,
             },
         },
@@ -269,6 +300,13 @@ MERGE_SCHEMA = {
     "additionalProperties": False,
 }
 MERGE_MAX_TOKENS = 4096
+
+SIMILAR_SCHEMA = {
+    "type": "object",
+    "properties": {"rule_id": {"type": "integer"}, "rule": {"type": "string"}},
+    "required": ["rule_id", "rule"],
+    "additionalProperties": False,
+}
 
 # Fast mode: no "reason" — it is never shown to the user, and generating it is the slowest part.
 DECISION_FAST_SCHEMA = {
@@ -491,7 +529,7 @@ class LLMService:
         return summary
 
     async def merge_rules(self, rules: list[dict]) -> list[dict]:
-        """Groups of overlapping rules with one merged rule for each: [{"rule_ids": [..], "rule": ".."}].
+        """Groups of overlapping rules with one merged rule for each: [{"rule_ids": [..], "rule": "..", "note": ".."}].
 
         Ids the LLM invented, repeated ids and groups of fewer than two rules are dropped.
         """
@@ -516,8 +554,27 @@ class LLMService:
             if len(ids) < 2 or not text:
                 continue
             used.update(ids)
-            result.append({"rule_ids": ids, "rule": text})
+            result.append({"rule_ids": ids, "rule": text, "note": str(group.get("note") or "").strip()})
         return result
+
+    async def similar_rule(self, new_rule: str, rules: list[dict]) -> tuple[int, str] | None:
+        """(id, extended text) of an existing rule on the same topic as `new_rule`, or None."""
+        if not rules:
+            return None
+        rules_text = "\n".join(f"[{rule['id']}] {rule['rule']}" for rule in rules)
+        p = _prompts()
+        user = f"{p['rules']}:\n{rules_text}\n\n{p['new_rule']}: {new_rule}"
+        raw = await self.chat(p["similar"], user, SIMILAR_SCHEMA)
+        match = JSON_RE.search(raw)
+        try:
+            data = json.loads(match.group(0)) if match else {}
+            rule_id, text = int(data.get("rule_id") or 0), str(data.get("rule") or "")
+        except (ValueError, TypeError, AttributeError):
+            raise LLMError(t("llm.parse_failed", error=raw[:200]))
+        text = text.strip().strip(QUOTES).strip()
+        if rule_id not in {rule["id"] for rule in rules} or not text:
+            return None
+        return rule_id, text
 
     async def same_news(self, first: str, first_channel: str, second: str, second_channel: str) -> bool:
         """Is the second post about the same event as the first one (reworded, translated, with more details)?"""

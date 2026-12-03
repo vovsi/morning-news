@@ -40,7 +40,7 @@ def test_merge_rules_drops_unknown_repeated_and_single_ids():
     rules = [{"id": i, "rule": f"r{i}"} for i in range(1, 6)]
     groups = asyncio.run(service.merge_rules(rules))
     asyncio.run(service.close())
-    assert groups == [{"rule_ids": [1, 2], "rule": "Не показывать: А и Б"}]
+    assert groups == [{"rule_ids": [1, 2], "rule": "Не показывать: А и Б", "note": ""}]
 
 
 def test_merge_apply_replaces_rules_and_moves_items():

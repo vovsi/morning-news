@@ -22,6 +22,7 @@ from .telegram import TelegramError, TelegramService
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
+log = logging.getLogger("morning-news.api")
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -108,10 +109,14 @@ class RuleFromItemIn(BaseModel):
     item_id: int
     kind: str
     text: str
+    # Extend this existing rule with `text` instead of creating a new one.
+    extend_rule_id: int | None = None
 
 
 class UndoRuleIn(BaseModel):
     item_id: int
+    # The rule was extended, not created: put this text back instead of deleting the rule.
+    previous_rule: str | None = None
 
 
 class SeenIn(BaseModel):
@@ -387,7 +392,17 @@ async def items_suggest_rule(item_id: int, body: SuggestRuleIn):
     text = await llm.suggest_rule(
         body.kind, item_text(item), item["channel_title"], db.get_setting(SettingKey.PROFILE),
     )
-    return {"kind": body.kind, "text": text}
+    rules = db.query("SELECT id, rule FROM filters WHERE active = ? ORDER BY id", (RuleState.ACTIVE,))
+    similar = None
+    try:
+        found = await llm.similar_rule(text, rules)
+    except LLMError as e:
+        log.warning("similar rule check skipped: %s", e)  # a new rule is offered as before
+        found = None
+    if found:
+        rule_id, extended = found
+        similar = {"id": rule_id, "rule": next(r["rule"] for r in rules if r["id"] == rule_id), "extended": extended}
+    return {"kind": body.kind, "text": text, "similar": similar}
 
 
 @app.post("/api/items/{item_id}/summary", summary="Short LLM summary of a news item (cached)")
@@ -410,6 +425,15 @@ async def filters_from_item(body: RuleFromItemIn):
     if not text:
         raise HTTPException(400, t("api.rule_empty"))
     item = _get_item(body.item_id)
+    if body.extend_rule_id is not None:
+        rule = _get_rule(body.extend_rule_id)
+        db.execute("UPDATE filters SET rule = ?, hits = hits + 1 WHERE id = ?", (text, rule["id"]))
+        _set_item_decision(item, Decision.HIDE, rule["id"], text)
+        db.execute(
+            "UPDATE digest_items SET reason = ? WHERE rule_id = ? AND decision = ?",
+            (text, rule["id"], Decision.HIDE),
+        )
+        return {"rule": _get_rule(rule["id"]), "item_id": item["id"], "previous_rule": rule["rule"]}
     snippet = item_text(item)[:160]
     filter_id = db.execute(
         "INSERT INTO filters(source_text, rule, created_at, kind, source_channel, active, hits) "
@@ -433,6 +457,14 @@ async def filters_undo(filter_id: int, body: UndoRuleIn):
     item = _get_item(body.item_id)
     if item["rule_id"] == filter_id:
         _set_item_decision(item, Decision.SHOW, None, None)
+    if body.previous_rule is not None:
+        previous = body.previous_rule.strip()
+        db.execute("UPDATE filters SET rule = ?, hits = MAX(hits - 1, 0) WHERE id = ?", (previous, filter_id))
+        db.execute(
+            "UPDATE digest_items SET reason = ? WHERE rule_id = ? AND decision = ?",
+            (previous, filter_id, Decision.HIDE),
+        )
+        return {"ok": True}
     db.execute("DELETE FROM filters WHERE id = ?", (filter_id,))
     db.show_items_without_rule()
     return {"ok": True}
