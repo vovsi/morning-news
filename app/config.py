@@ -41,7 +41,7 @@ class Settings:
     # News at least this personally relevant (0–10) is never hidden by rules.
     personal_relevance_threshold: int = _int("PERSONAL_RELEVANCE_THRESHOLD", 7)
     # After this many "Wrongly hidden" the UI suggests editing or disabling the rule.
-    rule_false_hides_warn: int = max(1, _int("RULE_FALSE_HIDES_WARN", 2))
+    rule_false_hides_warn: int = max(1, _int("RULE_FALSE_HIDES_WARN", 1))
 
     @property
     def media_dir(self) -> Path:
