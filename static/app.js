@@ -224,6 +224,7 @@ async function loadDigest(id) {
 function renderFeed() {
   const feed = $("#feed");
   const data = state.current;
+  $("#btn-refilter").classList.toggle("hidden", !data?.digest);
   if (!data?.digest) {
     $("#digest-bar").classList.add("hidden");
     feed.innerHTML = emptyState();
@@ -556,6 +557,16 @@ async function buildDigest() {
   });
 }
 
+async function refilterDigest(button) {
+  const id = state.current?.digest?.id;
+  if (!id) return;
+  const item_ids = state.current.items.filter(i => !i.hidden).map(i => i.id);
+  await withBusy(button, async () => {
+    await api("POST", `/api/digests/${id}/refilter`, { item_ids });
+    attachProgress();
+  });
+}
+
 async function resetDigests(button) {
   if (!confirm(t("reset.confirm"))) return;
   await withBusy(button, async () => {
@@ -573,6 +584,7 @@ function attachProgress() {
   $("#progress-card").classList.remove("hidden");
   $("#btn-build").disabled = true;
   $("#btn-reset").disabled = true;
+  $("#btn-refilter").disabled = true;
   const source = new EventSource("/api/digest/progress");
   state.source = source;
   source.onmessage = ev => {
@@ -629,9 +641,11 @@ async function finishProgress(p) {
   $("#progress-card").classList.add("hidden");
   $("#btn-build").disabled = false;
   $("#btn-reset").disabled = false;
-  if (p?.status === "done") toast(t("done.toast", { shown: newsCount(p.shown), hidden: p.hidden }), "success");
+  $("#btn-refilter").disabled = false;
+  if (p?.status === "done" && p.refilter) toast(t("refilter.toast", { hidden: p.hidden }), "success");
+  else if (p?.status === "done") toast(t("done.toast", { shown: newsCount(p.shown), hidden: p.hidden }), "success");
   else if (p?.status === "failed") toast(t("failed.toast", { error: p.error }), "error");
-  else if (p?.status === "cancelled") toast(t("cancelled.toast"), "info");
+  else if (p?.status === "cancelled") toast(t(p.refilter ? "refilter.cancelled" : "cancelled.toast"), "info");
   await refreshStatus();
   await loadDigests();
   await loadDigest(p?.digest_id);
@@ -944,6 +958,7 @@ function bind() {
   $$(".side-tab").forEach(t => t.onclick = () => showPanel(t.dataset.panel));
   $("#btn-build").onclick = buildDigest;
   $("#btn-reset").onclick = e => resetDigests(e.currentTarget);
+  $("#btn-refilter").onclick = e => refilterDigest(e.currentTarget);
   $("#btn-cancel").onclick = e => withBusy(e.currentTarget, () => api("POST", "/api/digest/cancel"));
 
   $("#channel-form").onsubmit = async e => {

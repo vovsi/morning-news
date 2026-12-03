@@ -1,7 +1,9 @@
 """Digest job: collect posts from channels, filter them one by one via LLM, store the feed."""
 import asyncio
+import html
 import json
 import logging
+import re
 import shutil
 import time
 from dataclasses import asdict, dataclass, field
@@ -11,7 +13,7 @@ from typing import Any
 from . import db
 from .config import settings
 from . import dedup
-from .db import ChannelState, Decision, DigestStatus, RuleState, SettingKey
+from .db import ChannelState, Decision, DigestStatus, ItemRestored, RuleState, SettingKey
 from .i18n import t
 from .llm import LLMError, LLMService
 from .rules import resolve_decision
@@ -48,6 +50,7 @@ class Progress:
     hidden: int = 0
     errors: int = 0
     llm_used: bool = False
+    refilter: bool = False  # re-filtering items already in the feed, not building a digest
     period_from: str = ""
     period_to: str = ""
     error: str | None = None
@@ -69,6 +72,13 @@ class Progress:
         for key in ("started_at", "filter_started_at", "finished_at"):
             data.pop(key)
         return data
+
+
+TAG_RE = re.compile(r"<[^>]+>")
+
+
+def plain_text(text_html: str | None) -> str:
+    return html.unescape(TAG_RE.sub(" ", (text_html or "").replace("<br>", "\n"))).strip()
 
 
 def _also_in(copies: list[Post]) -> list[dict[str, str | None]]:
@@ -146,6 +156,84 @@ class DigestRunner:
     async def cancel(self) -> None:
         if self.running:
             self._task.cancel()
+
+    async def refilter(self, digest_id: int, item_ids: list[int]) -> int:
+        """Check items shown in the feed against the current rules again; matching ones get hidden.
+
+        Items the user brought back with "Wrongly hidden" are left alone.
+        """
+        if self.running:
+            raise DigestError(t("digest.running"))
+        rules = db.query("SELECT id, rule FROM filters WHERE active = ? ORDER BY id", (RuleState.ACTIVE,))
+        if not rules:
+            raise DigestError(t("digest.no_rules"))
+        ids = list(dict.fromkeys(item_ids))
+        items = []
+        if ids:
+            marks = ",".join("?" * len(ids))
+            items = db.query(
+                "SELECT id, channel_title, text_html FROM digest_items "
+                f"WHERE digest_id = ? AND decision = ? AND restored = ? AND id IN ({marks}) ORDER BY posted_at, id",
+                (digest_id, Decision.SHOW, ItemRestored.NO, *ids),
+            )
+        if not items:
+            raise DigestError(t("digest.nothing_to_refilter"))
+        await self.llm.current_model()  # fail fast if LM Studio is down
+
+        now = time.monotonic()
+        self.state = Progress(
+            running=True,
+            digest_id=digest_id,
+            status=DigestStatus.RUNNING,
+            phase=Phase.FILTERING,
+            total=len(items),
+            llm_used=True,
+            refilter=True,
+            started_at=now,
+            filter_started_at=now,
+        )
+        self._task = asyncio.create_task(self._refilter_run(digest_id, items, rules))
+        return digest_id
+
+    async def _refilter_run(self, digest_id: int, items: list[dict], rules: list[dict]) -> None:
+        st = self.state
+        status, error = DigestStatus.DONE, None
+        semaphore = asyncio.Semaphore(settings.llm_concurrency)
+        profile = db.get_setting(SettingKey.PROFILE)
+
+        async def worker(item: dict) -> None:
+            async with semaphore:
+                decision, reason, rule_id, relevance = await self._evaluate(
+                    plain_text(item["text_html"]), item["channel_title"], rules, profile,
+                )
+                if decision == Decision.HIDE:
+                    db.execute(
+                        "UPDATE digest_items SET decision = ?, reason = ?, rule_id = ?, personal_relevance = ? "
+                        "WHERE id = ? AND decision = ?",
+                        (Decision.HIDE, reason, rule_id, relevance, item["id"], Decision.SHOW),
+                    )
+                    db.execute(
+                        "UPDATE digests SET hidden = hidden + 1, shown = shown - 1 WHERE id = ?",
+                        (digest_id,),
+                    )
+                    st.hidden += 1
+                else:
+                    st.shown += 1
+                st.processed += 1
+
+        try:
+            await asyncio.gather(*(worker(item) for item in items))
+        except asyncio.CancelledError:
+            status, error = DigestStatus.CANCELLED, t("digest.cancelled")
+        except Exception as e:
+            log.exception("refilter of digest %s failed", digest_id)
+            status, error = DigestStatus.FAILED, str(e)
+        finally:
+            st.running = False
+            st.phase = Phase.DONE
+            st.status = status
+            st.error = error
+            st.finished_at = time.monotonic()
 
     async def _run(self, digest_id: int, channels: list[dict], rules: list[dict], until: datetime) -> None:
         st = self.state
@@ -248,18 +336,18 @@ class DigestRunner:
         return [(posts[kept], [posts[i] for i in copies]) for kept, copies in groups.items()]
 
     async def _evaluate(
-        self, post: Post, rules: list[dict], profile: str | None,
+        self, text: str, channel_title: str, rules: list[dict], profile: str | None,
     ) -> tuple[str, str | None, int | None, int | None]:
         """Decision, reason, hiding rule id and personal relevance for one post.
 
         Any LLM failure shows the post unfiltered — the feed never breaks because of the model.
         """
-        if not rules or not post.text_plain.strip():
+        if not rules or not text.strip():
             return Decision.SHOW, None, None, None
         try:
-            verdict = await self.llm.decide(post.text_plain, post.channel["title"], rules, profile)
+            verdict = await self.llm.decide(text, channel_title, rules, profile)
         except LLMError as e:
-            log.warning("LLM failed for %s/%s, shown unfiltered: %s", post.channel["title"], post.message_id, e)
+            log.warning("LLM failed for a post of %s, shown unfiltered: %s", channel_title, e)
             self.state.errors += 1
             return Decision.SHOW, t("digest.llm_error", error=e), None, None
 
@@ -280,7 +368,7 @@ class DigestRunner:
         self, digest_id: int, post: Post, rules: list[dict], profile: str | None, copies: list[Post] | None = None,
     ) -> None:
         st = self.state
-        decision, reason, rule_id, relevance = await self._evaluate(post, rules, profile)
+        decision, reason, rule_id, relevance = await self._evaluate(post.text_plain, post.channel["title"], rules, profile)
 
         # Media is kept for hidden items too: "Wrongly hidden" brings them back intact.
         media = await self.telegram.download_media(

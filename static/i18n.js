@@ -13,6 +13,8 @@ const I18N = {
     "hero.reset": "Reset news",
     "hero.reset_title": "Delete collected news and collect it again",
     "hero.build": "Get news",
+    "hero.refilter": "Filter again",
+    "hero.refilter_title": "Check news shown in the feed against the current rules again",
 
     "progress.collecting_init": "Collecting news…",
     "progress.stop": "Stop",
@@ -131,6 +133,8 @@ const I18N = {
     "reset.done": "News deleted — you can build the digest again",
 
     "done.toast": "Digest ready: {shown}, {hidden} hidden",
+    "refilter.toast": "Filtered again: {hidden} more hidden",
+    "refilter.cancelled": "Filtering stopped",
     "failed.toast": "Error: {error}",
     "cancelled.toast": "Stopped — these news will be collected again next time",
 
@@ -219,6 +223,8 @@ const I18N = {
     "hero.reset": "Сбросить новости",
     "hero.reset_title": "Удалить собранные новости и собрать их заново",
     "hero.build": "Получить новости",
+    "hero.refilter": "Перефильтровать",
+    "hero.refilter_title": "Заново проверить показанные в ленте новости по текущим правилам",
 
     "progress.collecting_init": "Сбор новостей…",
     "progress.stop": "Остановить",
@@ -337,6 +343,8 @@ const I18N = {
     "reset.done": "Новости удалены — можно собрать сводку заново",
 
     "done.toast": "Сводка готова: {shown}, скрыто {hidden}",
+    "refilter.toast": "Перефильтровано: скрыто ещё {hidden}",
+    "refilter.cancelled": "Перефильтрация остановлена",
     "failed.toast": "Ошибка: {error}",
     "cancelled.toast": "Остановлено — при следующем запуске эти новости соберутся снова",
 

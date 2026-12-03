@@ -44,6 +44,14 @@ MESSAGES: dict[str, dict[str, str]] = {
         Lang.EN: "No active channels — add them in settings",
         Lang.RU: "Нет активных каналов — добавьте их в настройках",
     },
+    "digest.no_rules": {
+        Lang.EN: "No active rules — add them in settings",
+        Lang.RU: "Нет активных правил — добавьте их в настройках",
+    },
+    "digest.nothing_to_refilter": {
+        Lang.EN: "No news in the feed to filter again",
+        Lang.RU: "В ленте нет новостей для перефильтрации",
+    },
     "digest.cancelled": {
         Lang.EN: "Cancelled by user",
         Lang.RU: "Отменено пользователем",

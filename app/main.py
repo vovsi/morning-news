@@ -1,9 +1,7 @@
 """Morning News — FastAPI application: REST API, progress stream (SSE) and static UI."""
 import asyncio
-import html
 import json
 import logging
-import re
 import shutil
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -17,7 +15,7 @@ from pydantic import BaseModel
 from . import db
 from .config import settings
 from .db import ChannelState, Decision, DigestStatus, ItemRestored, RuleKind, RuleState, SettingKey
-from .digest import DigestError, DigestRunner
+from .digest import DigestError, DigestRunner, plain_text
 from .i18n import HEADER as LANG_HEADER, set_lang, t
 from .llm import LLMError, LLMService
 from .telegram import TelegramError, TelegramService
@@ -108,6 +106,10 @@ class UndoRuleIn(BaseModel):
 
 
 class SeenIn(BaseModel):
+    item_ids: list[int]
+
+
+class RefilterIn(BaseModel):
     item_ids: list[int]
 
 
@@ -274,13 +276,6 @@ async def filters_delete(filter_id: int):
 
 # ---------- "Don't show similar" ----------
 
-TAG_RE = re.compile(r"<[^>]+>")
-
-
-def _plain_text(text_html: str | None) -> str:
-    return html.unescape(TAG_RE.sub(" ", (text_html or "").replace("<br>", "\n"))).strip()
-
-
 def _get_item(item_id: int) -> dict:
     item = db.query_one("SELECT * FROM digest_items WHERE id = ?", (item_id,))
     if item is None:
@@ -313,7 +308,7 @@ async def items_suggest_rule(item_id: int, body: SuggestRuleIn):
     _check_kind(body.kind)
     item = _get_item(item_id)
     text = await llm.suggest_rule(
-        body.kind, _plain_text(item["text_html"]), item["channel_title"], db.get_setting(SettingKey.PROFILE),
+        body.kind, plain_text(item["text_html"]), item["channel_title"], db.get_setting(SettingKey.PROFILE),
     )
     return {"kind": body.kind, "text": text}
 
@@ -325,7 +320,7 @@ async def filters_from_item(body: RuleFromItemIn):
     if not text:
         raise HTTPException(400, t("api.rule_empty"))
     item = _get_item(body.item_id)
-    snippet = _plain_text(item["text_html"])[:160]
+    snippet = plain_text(item["text_html"])[:160]
     filter_id = db.execute(
         "INSERT INTO filters(source_text, rule, created_at, kind, source_channel, active, hits) "
         "VALUES(?, ?, ?, ?, ?, ?, ?)",
@@ -434,6 +429,13 @@ async def digest_progress(request: Request):
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@app.post("/api/digests/{digest_id}/refilter", summary="Check news shown in the feed against the current rules again")
+async def digests_refilter(digest_id: int, body: RefilterIn):
+    """Runs in the background like a digest: progress comes from /api/digest/progress."""
+    await runner.refilter(digest_id, body.item_ids)
+    return {"digest_id": digest_id}
 
 
 @app.get("/api/digests", summary="Digest history")
