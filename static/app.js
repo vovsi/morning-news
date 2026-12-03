@@ -382,15 +382,51 @@ function renderPost(item) {
           <div class="post-time"><i data-lucide="clock"></i>${channelSub}${fmtDateTime(item.posted_at)}</div>
         </div>
         <div class="post-actions">
+          ${item.text_html ? summaryButton(item) : ""}
           ${item.hidden ? "" : `<button class="btn ghost small dislike-btn" data-dislike="${item.id}" title="${esc(t("post.dislike"))}" aria-haspopup="menu"><i data-lucide="eye-off"></i><span>${esc(t("post.dislike"))}</span></button>`}
           <a class="icon-btn post-link" href="${esc(item.link)}" target="_blank" rel="noopener noreferrer" title="${esc(t("post.open_tg"))}"><i data-lucide="external-link"></i></a>
         </div>
       </div>
       ${item.hidden ? hideReason(item) : isErrorReason(item.reason) ? `<div class="hide-reason"><i data-lucide="circle-alert"></i>${esc(item.reason)}</div>` : ""}
       ${mediaHtml}
-      <div class="post-text">${sanitize(item.text_html)}</div>
+      ${postText(item)}
       ${alsoIn(item.also_in)}
     </article>`;
+}
+
+/* ---------------- feed: "Briefly" (LLM summary in place of the text) ---------------- */
+
+function summaryButton(item) {
+  const label = t(item.showSummary ? "post.full" : "post.summary");
+  return `<button class="btn ghost small summary-btn" data-summary="${item.id}" title="${esc(label)}"><i data-lucide="${item.showSummary ? "align-left" : "sparkles"}"></i><span>${esc(label)}</span></button>`;
+}
+
+function postText(item) {
+  return item.showSummary
+    ? `<div class="post-text is-summary">${esc(item.summary)}</div>`
+    : `<div class="post-text">${sanitize(item.text_html)}</div>`;
+}
+
+async function toggleSummary(button) {
+  const item = findItem(button.dataset.summary);
+  if (!item) return;
+  if (!item.summary) {
+    await withBusy(button, async () => {
+      button.classList.add("loading");
+      try {
+        const r = await api("POST", `/api/items/${item.id}/summary`);
+        item.summary = r.summary;
+      } finally {
+        button.classList.remove("loading");
+      }
+    });
+    if (!item.summary) return;
+  }
+  item.showSummary = !item.showSummary;
+  const card = button.closest(".post");
+  $(".post-text", card).outerHTML = postText(item);
+  button.outerHTML = summaryButton(item);
+  icons();
 }
 
 /* Channels whose copies of this news were removed as duplicates. */
@@ -1068,9 +1104,10 @@ function bind() {
   $("#rule-modal").onclick = e => { if (e.target.id === "rule-modal" || e.target.closest("[data-close]")) closeRuleModal(); };
 
   $("#feed").onclick = e => {
-    const action = e.target.closest("[data-dislike], [data-restore], [data-rule-off], [data-rule-edit]");
+    const action = e.target.closest("[data-summary], [data-dislike], [data-restore], [data-rule-off], [data-rule-edit]");
     if (action) {
-      if (action.dataset.dislike) openDislikeMenu(action);
+      if (action.dataset.summary) toggleSummary(action);
+      else if (action.dataset.dislike) openDislikeMenu(action);
       else if (action.dataset.restore) restoreItem(action);
       else if (action.dataset.ruleOff) disableRule(action);
       else showView("settings", "prefs");

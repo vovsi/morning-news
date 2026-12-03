@@ -196,6 +196,10 @@ textarea { resize: vertical; }
 .post-actions { margin-left: auto; display: flex; align-items: center; gap: 2px; }
 .dislike-btn { color: var(--muted); font-weight: 600; }
 .dislike-btn:hover { color: var(--text); }
+.summary-btn { color: var(--muted); font-weight: 600; }
+.summary-btn:hover { color: var(--text); }
+.summary-btn.loading svg.lucide { animation: spin 1s linear infinite; }
+.post-text.is-summary { border-left: 3px solid var(--accent); margin: 14px 18px 18px; padding: 4px 0 4px 12px; }
 .post.leaving { overflow: hidden; opacity: 0; height: 0 !important; padding: 0; margin: 0; border-width: 0; transition: opacity .2s, height .25s ease; }
 .post-media { display: grid; gap: 2px; background: var(--surface-2); }
 .post-media.n2 { grid-template-columns: 1fr 1fr; }
@@ -355,7 +359,7 @@ textarea { resize: vertical; }
   .settings-layout { grid-template-columns: 1fr; }
   .side-nav { flex-direction: row; overflow-x: auto; position: static; }
   .select-wrap select { min-width: 0; }
-  .dislike-btn span { display: none; }
+  .dislike-btn span, .summary-btn span { display: none; }
 }
 
 /* merge rules */

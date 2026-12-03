@@ -102,6 +102,8 @@ const I18N = {
     "hide.rule_off": "(rule disabled)",
     "hide.restore": "Wrongly hidden",
 
+    "post.summary": "Briefly",
+    "post.full": "Full text",
     "post.dislike": "Don't show similar",
     "post.open_tg": "Open in Telegram",
     "post.also_in": "Also in:",
@@ -325,6 +327,8 @@ const I18N = {
     "hide.rule_off": "(правило выключено)",
     "hide.restore": "Зря скрыто",
 
+    "post.summary": "Кратко",
+    "post.full": "Полностью",
     "post.dislike": "Не показывать похожее",
     "post.open_tg": "Открыть в Telegram",
     "post.also_in": "Также в:",

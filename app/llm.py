@@ -69,6 +69,16 @@ PROMPTS: dict[str, dict] = {
             "иначе такие правила не объединяй. Ничего не добавляй от себя.\n"
             "Ответь строго JSON: {\"groups\": [{\"rule_ids\": [номера], \"rule\": \"текст\"}]}."
         ),
+        "summary": (
+            "Ты кратко пересказываешь новость из Telegram-канала. Передай только суть: что произошло, "
+            "кто, где, когда, ключевые цифры — 1–3 коротких предложения на русском. "
+            "Используй только факты из текста новости: ничего не додумывай, не добавляй оценок, "
+            "выводов и сведений, которых нет в тексте. Сохраняй точность формулировок: «требуют» не превращай "
+            "в «выплатил», «заявил» — в «доказано», слухи оставляй слухами. Не связывай события причиной или "
+            "порядком («после этого», «из-за»), если в тексте этой связи нет. "
+            "Без рекламы, ссылок, эмодзи и призывов подписаться. "
+            "Ответь только текстом пересказа."
+        ),
         "hints": {
             RuleKind.TOPIC: "Скрывать эту ТЕМУ (о чём новость), из любых каналов.",
             RuleKind.SOURCE: "Скрывать новости ЭТОГО ИСТОЧНИКА — канала «{channel}»; назови канал в правиле.",
@@ -134,6 +144,15 @@ PROMPTS: dict[str, dict] = {
             "Keep exceptions (“except …”, “outside my district”) only if ALL rules of the group have them, "
             "otherwise don't merge such rules. Add nothing of your own.\n"
             "Reply strictly with JSON: {\"groups\": [{\"rule_ids\": [numbers], \"rule\": \"text\"}]}."
+        ),
+        "summary": (
+            "You briefly retell a post from a Telegram channel. Give only the gist: what happened, "
+            "who, where, when, key numbers — 1–3 short sentences in English. "
+            "Use only facts from the post text: don't make anything up, don't add opinions, "
+            "conclusions or information missing in the text. Keep wording precise: “demanded” must not become "
+            "“paid”, “claimed” must not become “proven”, rumors stay rumors. Don't link events by cause or order "
+            "(“after that”, “because of”) unless the text does. No ads, links, emojis or calls to subscribe. "
+            "Reply with the summary text only."
         ),
         "hints": {
             RuleKind.TOPIC: "Hide this TOPIC (what the post is about), from any channel.",
@@ -353,6 +372,16 @@ class LLMService:
         if not rule:
             raise LLMError(t("llm.empty"))
         return rule
+
+    async def summarize_post(self, text: str, channel_title: str) -> str:
+        """Short summary of a post strictly from its own text."""
+        summary = await self.chat(
+            _prompts()["summary"], _post_block(text[:settings.llm_max_post_chars], channel_title),
+        )
+        summary = summary.strip().strip(QUOTES).strip()
+        if not summary:
+            raise LLMError(t("llm.empty"))
+        return summary
 
     async def merge_rules(self, rules: list[dict]) -> list[dict]:
         """Groups of overlapping rules with one merged rule for each: [{"rule_ids": [..], "rule": ".."}].

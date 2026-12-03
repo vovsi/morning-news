@@ -158,6 +158,8 @@ def _migrate() -> None:
     _add_column("digest_items", "also_in", "TEXT")
     # When the item was first visible on the user's screen (NULL = not seen yet).
     _add_column("digest_items", "seen_at", "TEXT")
+    # Short LLM summary of the post ("Briefly" button), cached once generated.
+    _add_column("digest_items", "summary", "TEXT")
 
 
 def close() -> None:

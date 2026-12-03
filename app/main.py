@@ -384,6 +384,19 @@ async def items_suggest_rule(item_id: int, body: SuggestRuleIn):
     return {"kind": body.kind, "text": text}
 
 
+@app.post("/api/items/{item_id}/summary", summary="Short LLM summary of a news item (cached)")
+async def items_summary(item_id: int):
+    item = _get_item(item_id)
+    if item["summary"]:
+        return {"item_id": item_id, "summary": item["summary"]}
+    text = plain_text(item["text_html"])
+    if not text:
+        raise HTTPException(400, t("api.item_no_text"))
+    summary = await llm.summarize_post(text, item["channel_title"])
+    db.execute("UPDATE digest_items SET summary = ? WHERE id = ?", (summary, item_id))
+    return {"item_id": item_id, "summary": summary}
+
+
 @app.post("/api/filters/from_item", summary="Save a rule created from a news item and hide that item")
 async def filters_from_item(body: RuleFromItemIn):
     _check_kind(body.kind)

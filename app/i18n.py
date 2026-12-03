@@ -97,6 +97,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         Lang.EN: "News item not found",
         Lang.RU: "Новость не найдена",
     },
+    "api.item_no_text": {
+        Lang.EN: "This news item has no text",
+        Lang.RU: "В новости нет текста",
+    },
     "api.rule_kind_unknown": {
         Lang.EN: "Unknown rule option",
         Lang.RU: "Неизвестный вариант правила",
