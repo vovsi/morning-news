@@ -163,6 +163,22 @@ def _migrate() -> None:
     # Duplicates combined into one news: LLM-written text from all copies and the original posts.
     _add_column("digest_items", "merged_text", "TEXT")
     _add_column("digest_items", "sources", "TEXT")
+    # Items hidden by rules deleted before deleting a rule brought its items back.
+    show_items_without_rule()
+
+
+def show_items_without_rule() -> None:
+    """Bring back hidden items whose rule was deleted (rule_id became NULL), keeping digest counters in sync."""
+    execute(
+        "UPDATE digests SET hidden = hidden - c.n, shown = shown + c.n "
+        "FROM (SELECT digest_id, COUNT(*) AS n FROM digest_items WHERE decision = ? AND rule_id IS NULL "
+        "GROUP BY digest_id) AS c WHERE digests.id = c.digest_id",
+        (Decision.HIDE,),
+    )
+    execute(
+        "UPDATE digest_items SET decision = ?, reason = NULL WHERE decision = ? AND rule_id IS NULL",
+        (Decision.SHOW, Decision.HIDE),
+    )
 
 
 def close() -> None:

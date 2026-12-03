@@ -344,9 +344,10 @@ async def filters_merge_apply(body: MergeApplyIn):
     return {"created": created}
 
 
-@app.delete("/api/filters/{filter_id}", summary="Delete a filter rule")
+@app.delete("/api/filters/{filter_id}", summary="Delete a filter rule and bring back the items it hid")
 async def filters_delete(filter_id: int):
     db.execute("DELETE FROM filters WHERE id = ?", (filter_id,))
+    db.show_items_without_rule()
     return {"ok": True}
 
 
@@ -433,6 +434,7 @@ async def filters_undo(filter_id: int, body: UndoRuleIn):
     if item["rule_id"] == filter_id:
         _set_item_decision(item, Decision.SHOW, None, None)
     db.execute("DELETE FROM filters WHERE id = ?", (filter_id,))
+    db.show_items_without_rule()
     return {"ok": True}
 
 

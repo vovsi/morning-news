@@ -132,7 +132,7 @@ const I18N = {
     "review.title": "The rule hides the wrong news",
     "review.text": "This rule has already hidden the wrong news {times}. Edit, keep or delete it.",
     "review.keep": "Keep",
-    "review.deleted": "Rule deleted",
+    "review.deleted": "Rule deleted, the news it hid are back",
     "restore.done": "The news item is back in the feed",
 
     "reset.confirm": "Delete all collected digests and news?\n\nThe next “Get news” will collect everything again since yesterday. Channels and rules are kept.",
@@ -361,7 +361,7 @@ const I18N = {
     "review.title": "Правило скрывает лишнее",
     "review.text": "Это правило уже {times} скрыло лишнее. Измените, оставьте или удалите его.",
     "review.keep": "Оставить",
-    "review.deleted": "Правило удалено",
+    "review.deleted": "Правило удалено, скрытые им новости возвращены",
     "restore.done": "Новость возвращена в ленту",
 
     "reset.confirm": "Удалить все собранные сводки и новости?\n\nСледующее «Получить новости» соберёт всё заново со вчерашнего дня. Каналы и правила останутся.",
