@@ -2,7 +2,8 @@
 import json
 import logging
 import re
-from typing import Any
+from collections.abc import Awaitable, Callable
+from typing import Any, TypeVar
 
 import httpx
 
@@ -15,6 +16,12 @@ from .rules import JSON_RE, RELEVANCE_MAX, RELEVANCE_MIN, Verdict, VerdictError,
 log = logging.getLogger("morning-news.llm")
 
 THINK_RE = re.compile(r"<think>.*?(?:</think>|$)", re.S)
+# LM Studio / llama.cpp answers like "Context size has been exceeded" or "exceeds the available context size".
+CONTEXT_OVERFLOW_RE = re.compile(r"context (?:size|length|window)|n_ctx", re.I)
+# Post text is halved on context overflow down to this length, then the error is given up.
+MIN_POST_CHARS = 300
+
+T = TypeVar("T")
 
 PROMPTS: dict[str, dict] = {
     Lang.RU: {
@@ -255,6 +262,10 @@ class LLMError(Exception):
     pass
 
 
+
+class LLMContextOverflow(LLMError):
+    """The prompt does not fit into the context of the loaded model."""
+
 def _clean(text: str) -> str:
     return THINK_RE.sub("", text or "").strip()
 
@@ -340,14 +351,15 @@ class LLMService:
         url = f"{settings.lmstudio_url}/chat/completions"
         try:
             r = await self._http.post(url, json=payload, headers=self._headers)
-            if r.status_code == 400 and schema:
+            if r.status_code == 400 and schema and not CONTEXT_OVERFLOW_RE.search(r.text):
                 # Model/runtime without structured output support — ask for plain JSON.
                 payload.pop("response_format")
                 r = await self._http.post(url, json=payload, headers=self._headers)
         except httpx.HTTPError as e:
             raise LLMError(t("llm.unavailable", error=repr(e))) from e
         if r.status_code >= 400:
-            raise LLMError(t("llm.http_error", status=r.status_code, body=r.text[:300]))
+            error = LLMContextOverflow if CONTEXT_OVERFLOW_RE.search(r.text) else LLMError
+            raise error(t("llm.http_error", status=r.status_code, body=r.text[:300]))
         try:
             content = r.json()["choices"][0]["message"].get("content") or ""
         except (KeyError, IndexError, ValueError) as e:
@@ -363,20 +375,25 @@ class LLMService:
 
     async def suggest_rule(self, kind: str, text: str, channel_title: str, profile: str | None) -> str:
         p = _prompts()
-        user = (
-            f"{p['what_to_hide']}: {p['hints'][kind].format(channel=channel_title)}\n"
-            f"{_profile_block(profile)}"
-            f"{_post_block(text[:settings.llm_max_post_chars] or p['no_text'], channel_title)}"
-        )
-        rule = (await self.chat(p["suggest"], user)).strip().strip(QUOTES).strip()
+
+        async def ask(post: str) -> str:
+            user = (
+                f"{p['what_to_hide']}: {p['hints'][kind].format(channel=channel_title)}\n"
+                f"{_profile_block(profile)}"
+                f"{_post_block(post or p['no_text'], channel_title)}"
+            )
+            return await self.chat(p["suggest"], user)
+
+        rule = (await _shrinking(text, settings.llm_max_post_chars, ask)).strip().strip(QUOTES).strip()
         if not rule:
             raise LLMError(t("llm.empty"))
         return rule
 
     async def summarize_post(self, text: str, channel_title: str) -> str:
         """Short summary of a post strictly from its own text."""
-        summary = await self.chat(
-            _prompts()["summary"], _post_block(text[:settings.llm_max_post_chars], channel_title),
+        summary = await _shrinking(
+            text, settings.llm_max_post_chars,
+            lambda post: self.chat(_prompts()["summary"], _post_block(post, channel_title)),
         )
         summary = summary.strip().strip(QUOTES).strip()
         if not summary:
@@ -414,11 +431,15 @@ class LLMService:
 
     async def same_news(self, first: str, first_channel: str, second: str, second_channel: str) -> bool:
         """Does the second post repeat the news of the first one (possibly reworded or translated)?"""
-        user = (
-            f"POST 1 (channel “{first_channel}”):\n\"\"\"\n{first[:DUPLICATE_MAX_CHARS]}\n\"\"\"\n\n"
-            f"POST 2 (channel “{second_channel}”):\n\"\"\"\n{second[:DUPLICATE_MAX_CHARS]}\n\"\"\""
-        )
-        raw = await self.chat(DUPLICATE_SYSTEM, user, DUPLICATE_SCHEMA, max_tokens=settings.llm_max_tokens)
+        async def ask(limit: int) -> str:
+            user = (
+                f"POST 1 (channel “{first_channel}”):\n\"\"\"\n{first[:limit]}\n\"\"\"\n\n"
+                f"POST 2 (channel “{second_channel}”):\n\"\"\"\n{second[:limit]}\n\"\"\""
+            )
+            return await self.chat(DUPLICATE_SYSTEM, user, DUPLICATE_SCHEMA, max_tokens=settings.llm_max_tokens)
+
+        longest = first if len(first) >= len(second) else second
+        raw = await _shrinking(longest, DUPLICATE_MAX_CHARS, lambda post: ask(len(post)))
         same_event, new_facts = SAME_EVENT_RE.search(raw), NEW_FACTS_RE.search(raw)
         if not same_event or not new_facts:
             raise LLMError(t("llm.parse_failed", error=raw[:200]))
@@ -433,19 +454,35 @@ class LLMService:
         p = _prompts()
         fast = fast_filter_enabled()
         max_chars = settings.llm_fast_post_chars if fast else settings.llm_max_post_chars
-        user = (
-            f"{p['rules']}:\n{rules_text}\n\n"
-            f"{_profile_block(profile)}"
-            f"{_post_block(text[:max_chars], channel_title)}"
-        )
-        if fast:
-            raw = await self.chat(p["decision_fast"], user, DECISION_FAST_SCHEMA)
-        else:
-            raw = await self.chat(p["decision"], user, DECISION_SCHEMA)
+
+        async def ask(post: str) -> str:
+            user = (
+                f"{p['rules']}:\n{rules_text}\n\n"
+                f"{_profile_block(profile)}"
+                f"{_post_block(post, channel_title)}"
+            )
+            if fast:
+                return await self.chat(p["decision_fast"], user, DECISION_FAST_SCHEMA)
+            return await self.chat(p["decision"], user, DECISION_SCHEMA)
+
+        raw = await _shrinking(text, max_chars, ask)
         try:
             return parse_verdict(raw)
         except VerdictError as e:
             raise LLMError(t("llm.parse_failed", error=e)) from e
+
+
+async def _shrinking(text: str, limit: int, ask: Callable[[str], Awaitable[T]]) -> T:
+    """ask(text[:limit]), halving the text while it does not fit into the model context."""
+    limit = min(limit, len(text))
+    while True:
+        try:
+            return await ask(text[:limit])
+        except LLMContextOverflow:
+            if limit <= MIN_POST_CHARS:
+                raise
+            limit = max(MIN_POST_CHARS, limit // 2)
+            log.info("context overflow, retrying with the post cut to %s chars", limit)
 
 
 def _profile_block(profile: str | None) -> str:
