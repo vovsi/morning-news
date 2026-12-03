@@ -113,7 +113,6 @@ const I18N = {
 
     "dislike.title": "Don't show similar",
     "dislike.topic": "This topic",
-    "dislike.source": "This source",
     "dislike.type": "This type of news",
 
     "rule.thinking": "The AI is drafting a rule…",
@@ -318,7 +317,6 @@ const I18N = {
 
     "dislike.title": "Не показывать похожее",
     "dislike.topic": "Эту тему",
-    "dislike.source": "Этот источник",
     "dislike.type": "Такой тип новостей",
 
     "rule.thinking": "Нейросеть формулирует правило…",
