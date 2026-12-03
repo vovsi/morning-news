@@ -38,3 +38,36 @@ def test_decide_gives_up_below_min_chars():
     service, _ = _service(fits=MIN_POST_CHARS - 1)
     with pytest.raises(LLMContextOverflow):
         asyncio.run(service.decide("x" * 4000, "Ch", [{"id": 1, "rule": "r"}], None))
+
+
+def test_overflow_with_parallel_requests_is_retried_alone():
+    """The context is shared by parallel requests: the one that overflowed runs again alone, uncut."""
+    service, calls = LLMService(), []
+
+    async def fake_complete(payload, schema):
+        await asyncio.sleep(0.01)
+        calls.append(service._gate.active)  # a request running alone is not counted as active
+        if service._gate.active > 1:
+            raise LLMContextOverflow("Context size has been exceeded.")
+        return "ok"
+
+    service._complete = fake_complete
+    service.current_model = lambda: asyncio.sleep(0, "m")
+
+    async def run():
+        return await asyncio.gather(service.chat("s", "a"), service.chat("s", "b"))
+
+    assert asyncio.run(run()) == ["ok", "ok"]
+    assert calls == [2, 1, 0]  # first overflowed alongside the second, then ran alone
+
+
+def test_overflow_alone_is_raised():
+    service = LLMService()
+
+    async def fake_complete(payload, schema):
+        raise LLMContextOverflow("Context size has been exceeded.")
+
+    service._complete = fake_complete
+    service.current_model = lambda: asyncio.sleep(0, "m")
+    with pytest.raises(LLMContextOverflow):
+        asyncio.run(service.chat("s", "a"))

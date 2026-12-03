@@ -1,8 +1,10 @@
 """LM Studio client (OpenAI-compatible API): preference summarizing and news filtering."""
+import asyncio
 import json
 import logging
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from typing import Any, TypeVar
 
 import httpx
@@ -300,9 +302,54 @@ def _clean(text: str) -> str:
     return THINK_RE.sub("", text or "").strip()
 
 
+class RequestGate:
+    """Parallel requests to the model, or one request alone.
+
+    LM Studio shares the loaded context between parallel requests, so a prompt that fits alone
+    may overflow while others run. Such a request is retried alone instead of being cut.
+    """
+
+    def __init__(self) -> None:
+        self._changed = asyncio.Condition()
+        self.active = 0
+        self.entered = 0  # requests started so far: tells whether others overlapped one
+        self._alone = False
+        self._waiting_alone = 0  # new requests wait, so the one asking to run alone is not starved
+
+    @asynccontextmanager
+    async def shared(self) -> AsyncIterator[None]:
+        async with self._changed:
+            await self._changed.wait_for(lambda: not self._alone and not self._waiting_alone)
+            self.active += 1
+            self.entered += 1
+        try:
+            yield
+        finally:
+            async with self._changed:
+                self.active -= 1
+                self._changed.notify_all()
+
+    @asynccontextmanager
+    async def alone(self) -> AsyncIterator[None]:
+        async with self._changed:
+            self._waiting_alone += 1
+            try:
+                await self._changed.wait_for(lambda: not self._alone and self.active == 0)
+            finally:
+                self._waiting_alone -= 1
+            self._alone = True
+        try:
+            yield
+        finally:
+            async with self._changed:
+                self._alone = False
+                self._changed.notify_all()
+
+
 class LLMService:
     def __init__(self) -> None:
         self._http = httpx.AsyncClient(timeout=settings.llm_timeout)
+        self._gate = RequestGate()
 
     async def close(self) -> None:
         await self._http.aclose()
@@ -378,6 +425,19 @@ class LLMService:
                 "type": "json_schema",
                 "json_schema": {"name": "answer", "strict": True, "schema": schema},
             }
+        gate = self._gate
+        async with gate.shared():
+            running_before, entered = gate.active - 1, gate.entered
+            try:
+                return await self._complete(payload, schema)
+            except LLMContextOverflow:
+                if not running_before and gate.active == 1 and gate.entered == entered:
+                    raise  # too long even alone: the caller cuts the text
+        log.info("context overflow with parallel requests, retrying alone")
+        async with self._gate.alone():
+            return await self._complete(payload, schema)
+
+    async def _complete(self, payload: dict[str, Any], schema: dict | None) -> str:
         url = f"{settings.lmstudio_url}/chat/completions"
         try:
             r = await self._http.post(url, json=payload, headers=self._headers)
