@@ -14,7 +14,7 @@ from pydantic import BaseModel
 
 from . import db
 from .config import settings
-from .db import ChannelState, Decision, DigestStatus, ItemRestored, RuleKind, RuleState, SettingKey
+from .db import ChannelState, Decision, DigestStatus, FastFilter, ItemRestored, RuleKind, RuleState, SettingKey
 from .digest import DigestError, DigestRunner, plain_text
 from .i18n import HEADER as LANG_HEADER, set_lang, t
 from .llm import LLMError, LLMService
@@ -115,6 +115,10 @@ class RefilterIn(BaseModel):
 
 class ProfileIn(BaseModel):
     text: str = ""
+
+
+class FastFilterIn(BaseModel):
+    enabled: bool
 
 
 class ModelIn(BaseModel):
@@ -395,6 +399,12 @@ async def llm_status():
 @app.put("/api/llm/model", summary="Choose LM Studio model (empty = auto)")
 async def llm_model(body: ModelIn):
     db.set_setting(SettingKey.LLM_MODEL, (body.model or "").strip() or None)
+    return await llm.status()
+
+
+@app.put("/api/llm/fast_filter", summary="Fast filtering: compact prompt and shorter post text")
+async def llm_fast_filter(body: FastFilterIn):
+    db.set_setting(SettingKey.FAST_FILTER, FastFilter.ON if body.enabled else None)
     return await llm.status()
 
 

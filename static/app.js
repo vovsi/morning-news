@@ -929,6 +929,10 @@ async function renderLLM() {
           </select></label>
         <button class="btn" id="llm-refresh" title="${esc(t("common.refresh"))}"><i data-lucide="refresh-cw"></i></button>
       </div>
+    </div>
+    <div class="field">
+      <label class="switch"><input type="checkbox" id="llm-fast" ${s.fast_filter ? "checked" : ""}><span class="slider"></span>${esc(t("llm.fast"))}</label>
+      <p class="muted">${esc(t("llm.fast_hint", { n: s.fast_post_chars }))}</p>
     </div>` : `<div class="row"><button class="btn" id="llm-refresh"><i data-lucide="refresh-cw"></i>${esc(t("llm.check_again"))}</button></div>`}`;
   $("#llm-refresh").onclick = () => { renderLLM(); refreshStatus(); };
   if ($("#llm-model")) {
@@ -936,6 +940,12 @@ async function renderLLM() {
       try { await api("PUT", "/api/llm/model", { model: e.target.value }); toast(t("llm.saved"), "success"); }
       catch (err) { toast(err.message, "error"); }
       renderLLM(); refreshStatus();
+    };
+    $("#llm-fast").onchange = async e => {
+      try {
+        await api("PUT", "/api/llm/fast_filter", { enabled: e.target.checked });
+        toast(t(e.target.checked ? "llm.fast_on" : "llm.fast_off"), "success");
+      } catch (err) { toast(err.message, "error"); e.target.checked = !e.target.checked; }
     };
   }
   icons();

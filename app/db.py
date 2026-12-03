@@ -28,6 +28,11 @@ class ChannelState:
 class SettingKey:
     LLM_MODEL = "llm_model"
     PROFILE = "profile"
+    FAST_FILTER = "fast_filter"  # compact filtering prompt: FastFilter.ON / unset
+
+
+class FastFilter:
+    ON = "1"
 
 
 class RuleKind:

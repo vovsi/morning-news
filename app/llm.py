@@ -7,7 +7,7 @@ import httpx
 
 from . import db
 from .config import settings
-from .db import RuleKind, SettingKey
+from .db import FastFilter, RuleKind, SettingKey
 from .i18n import Lang, get_lang, t
 from .rules import RELEVANCE_MAX, RELEVANCE_MIN, Verdict, VerdictError, parse_verdict
 
@@ -38,6 +38,13 @@ PROMPTS: dict[str, dict] = {
             "0 — не касается или сведений нет, 10 — напрямую касается его (например, отключение воды на его улице).\n"
             "Ответь строго JSON: {\"matched_rule_ids\": [номера], \"personal_relevance\": число 0-10, "
             "\"reason\": \"краткое объяснение на русском, до 15 слов\"}."
+        ),
+        "decision_fast": (
+            "Фильтр новостей. Правила [номер] — что скрывать, с исключениями. "
+            "matched_rule_ids — номера правил, под которые новость явно подпадает; при сомнении — []. "
+            "personal_relevance 0–10 — насколько новость касается пользователя лично по сведениям о нём "
+            "(0 — не касается или сведений нет). "
+            "Ответ строго JSON: {\"matched_rule_ids\": [номера], \"personal_relevance\": число}."
         ),
         "suggest": (
             "Ты помогаешь настроить фильтр новостной ленты из Telegram-каналов. Пользователь нажал "
@@ -84,6 +91,13 @@ PROMPTS: dict[str, dict] = {
             "(e.g. a water outage on their street).\n"
             "Reply strictly with JSON: {\"matched_rule_ids\": [numbers], \"personal_relevance\": number 0-10, "
             "\"reason\": \"short explanation in English, up to 15 words\"}."
+        ),
+        "decision_fast": (
+            "News filter. Rules [number] say what to hide, with exceptions. "
+            "matched_rule_ids — numbers of the rules the post clearly falls under; if unsure — []. "
+            "personal_relevance 0–10 — how much the post concerns the user personally according to the "
+            "information about them (0 — it doesn't or there is no information). "
+            "Reply strictly with JSON: {\"matched_rule_ids\": [numbers], \"personal_relevance\": number}."
         ),
         "suggest": (
             "You help set up a filter for a news feed built from Telegram channels. The user pressed "
@@ -152,9 +166,24 @@ DECISION_SCHEMA = {
     "additionalProperties": False,
 }
 
+# Fast mode: no "reason" — it is never shown to the user, and generating it is the slowest part.
+DECISION_FAST_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "matched_rule_ids": DECISION_SCHEMA["properties"]["matched_rule_ids"],
+        "personal_relevance": DECISION_SCHEMA["properties"]["personal_relevance"],
+    },
+    "required": ["matched_rule_ids", "personal_relevance"],
+    "additionalProperties": False,
+}
+
 
 def _prompts() -> dict:
     return PROMPTS[get_lang()]
+
+
+def fast_filter_enabled() -> bool:
+    return db.get_setting(SettingKey.FAST_FILTER) == FastFilter.ON
 
 
 class LLMError(Exception):
@@ -218,6 +247,8 @@ class LLMService:
             "selected": db.get_setting(SettingKey.LLM_MODEL),
             "env_model": settings.lmstudio_model or None,
             "concurrency": settings.llm_concurrency,
+            "fast_filter": fast_filter_enabled(),
+            "fast_post_chars": settings.llm_fast_post_chars,
             "error": None,
         }
         try:
@@ -296,12 +327,17 @@ class LLMService:
         """
         rules_text = "\n".join(f"[{rule['id']}] {rule['rule']}" for rule in rules)
         p = _prompts()
+        fast = fast_filter_enabled()
+        max_chars = settings.llm_fast_post_chars if fast else settings.llm_max_post_chars
         user = (
             f"{p['rules']}:\n{rules_text}\n\n"
             f"{_profile_block(profile)}"
-            f"{_post_block(text[:settings.llm_max_post_chars], channel_title)}"
+            f"{_post_block(text[:max_chars], channel_title)}"
         )
-        raw = await self.chat(p["decision"], user, DECISION_SCHEMA)
+        if fast:
+            raw = await self.chat(p["decision_fast"], user, DECISION_FAST_SCHEMA)
+        else:
+            raw = await self.chat(p["decision"], user, DECISION_SCHEMA)
         try:
             return parse_verdict(raw)
         except VerdictError as e:

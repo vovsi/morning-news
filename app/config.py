@@ -30,6 +30,8 @@ class Settings:
     llm_concurrency: int = max(1, _int("LLM_CONCURRENCY", 1))
     llm_max_tokens: int = _int("LLM_MAX_TOKENS", 1024)
     llm_max_post_chars: int = _int("LLM_MAX_POST_CHARS", 4000)
+    # Post text limit in fast filtering mode: shorter prompt, quicker answer.
+    llm_fast_post_chars: int = _int("LLM_FAST_POST_CHARS", 1200)
 
     timezone: ZoneInfo = field(default_factory=lambda: ZoneInfo(_env("TZ", "UTC") or "UTC"))
     data_dir: Path = Path(_env("DATA_DIR", "/app/data"))

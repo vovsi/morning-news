@@ -209,6 +209,10 @@ const I18N = {
     "llm.auto_first": " (first loaded)",
     "llm.check_again": "Check again",
     "llm.saved": "Model saved",
+    "llm.fast": "Fast filtering",
+    "llm.fast_hint": "Short instruction for the AI, answer without an explanation, only the first {n} characters of a post are checked. Filtering is noticeably faster; long posts may be judged a bit less accurately.",
+    "llm.fast_on": "Fast filtering is on",
+    "llm.fast_off": "Fast filtering is off",
 
     "iface.title": "Interface",
     "iface.language": "Language",
@@ -419,6 +423,10 @@ const I18N = {
     "llm.auto_first": " (первая загруженная)",
     "llm.check_again": "Проверить снова",
     "llm.saved": "Модель сохранена",
+    "llm.fast": "Быстрая фильтрация",
+    "llm.fast_hint": "Короткая инструкция для нейросети, ответ без пояснения, проверяются только первые {n} символов новости. Фильтрация заметно быстрее; длинные новости могут оцениваться чуть менее точно.",
+    "llm.fast_on": "Быстрая фильтрация включена",
+    "llm.fast_off": "Быстрая фильтрация выключена",
 
     "iface.title": "Интерфейс",
     "iface.language": "Язык",
