@@ -36,6 +36,10 @@ class Settings:
     keep_digests: int = max(1, _int("KEEP_DIGESTS", 7))
     # 0 = unlimited (the period boundary stops reading anyway)
     max_posts_per_channel: int = max(0, _int("MAX_POSTS_PER_CHANNEL", 0))
+    # News at least this personally relevant (0–10) is never hidden by rules.
+    personal_relevance_threshold: int = _int("PERSONAL_RELEVANCE_THRESHOLD", 7)
+    # After this many "Зря скрыто" the UI suggests editing or disabling the rule.
+    rule_false_hides_warn: int = max(1, _int("RULE_FALSE_HIDES_WARN", 2))
 
     @property
     def media_dir(self) -> Path:

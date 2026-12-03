@@ -10,8 +10,9 @@ from typing import Any
 
 from . import db
 from .config import settings
-from .db import ChannelState, Decision, DigestStatus
+from .db import ChannelState, Decision, DigestStatus, RuleState, SettingKey
 from .llm import LLMError, LLMService
+from .rules import resolve_decision
 from .telegram import Post, TelegramService
 
 log = logging.getLogger("morning-news.digest")
@@ -101,7 +102,7 @@ class DigestRunner:
         )
         if not channels:
             raise DigestError("Нет активных каналов — добавьте их в настройках")
-        rules = [row["rule"] for row in db.query("SELECT rule FROM filters ORDER BY id")]
+        rules = db.query("SELECT id, rule FROM filters WHERE active = ? ORDER BY id", (RuleState.ACTIVE,))
         if rules:
             await self.llm.current_model()  # fail fast if LM Studio is down
 
@@ -134,7 +135,7 @@ class DigestRunner:
         if self.running:
             self._task.cancel()
 
-    async def _run(self, digest_id: int, channels: list[dict], rules: list[str], until: datetime) -> None:
+    async def _run(self, digest_id: int, channels: list[dict], rules: list[dict], until: datetime) -> None:
         st = self.state
         status, error = DigestStatus.DONE, None
         fetched: list[dict] = []
@@ -143,10 +144,11 @@ class DigestRunner:
             st.phase = Phase.FILTERING
             st.filter_started_at = time.monotonic()
             semaphore = asyncio.Semaphore(settings.llm_concurrency if rules else 4)
+            profile = db.get_setting(SettingKey.PROFILE)
 
             async def worker(post: Post) -> None:
                 async with semaphore:
-                    await self._process(digest_id, post, rules)
+                    await self._process(digest_id, post, rules, profile)
 
             await asyncio.gather(*(worker(p) for p in posts))
             for channel in fetched:
@@ -193,27 +195,50 @@ class DigestRunner:
         posts.sort(key=lambda p: p.posted_at)
         return posts, fetched
 
-    async def _process(self, digest_id: int, post: Post, rules: list[str]) -> None:
-        st = self.state
-        decision, reason = Decision.SHOW, None
-        if rules and post.text_plain.strip():
-            try:
-                decision, reason = await self.llm.decide(post.text_plain, post.channel["title"], rules)
-            except LLMError as e:
-                st.errors += 1
-                reason = f"Ошибка нейросети, показано по умолчанию: {e}"
+    async def _evaluate(
+        self, post: Post, rules: list[dict], profile: str | None,
+    ) -> tuple[str, str | None, int | None, int | None]:
+        """Decision, reason, hiding rule id and personal relevance for one post.
 
-        media: list[dict] = []
-        if decision == Decision.SHOW:
-            media = await self.telegram.download_media(
-                post,
-                settings.media_dir / "digests" / str(digest_id),
-                f"/media/digests/{digest_id}",
-            )
+        Any LLM failure shows the post unfiltered — the feed never breaks because of the model.
+        """
+        if not rules or not post.text_plain.strip():
+            return Decision.SHOW, None, None, None
+        try:
+            verdict = await self.llm.decide(post.text_plain, post.channel["title"], rules, profile)
+        except LLMError as e:
+            log.warning("LLM failed for %s/%s, shown unfiltered: %s", post.channel["title"], post.message_id, e)
+            self.state.errors += 1
+            return Decision.SHOW, f"Ошибка нейросети, показано по умолчанию: {e}", None, None
+
+        resolution = resolve_decision(
+            verdict.matched_rule_ids,
+            verdict.personal_relevance,
+            {rule["id"] for rule in rules},
+            settings.personal_relevance_threshold,
+        )
+        reason = verdict.reason or None
+        if resolution.rule_id is not None:
+            # The reason shown to the user is the rule itself.
+            reason = next(rule["rule"] for rule in rules if rule["id"] == resolution.rule_id)
+            db.execute("UPDATE filters SET hits = hits + 1 WHERE id = ?", (resolution.rule_id,))
+        return resolution.decision, reason, resolution.rule_id, verdict.personal_relevance
+
+    async def _process(self, digest_id: int, post: Post, rules: list[dict], profile: str | None) -> None:
+        st = self.state
+        decision, reason, rule_id, relevance = await self._evaluate(post, rules, profile)
+
+        # Media is kept for hidden items too: "Зря скрыто" brings them back intact.
+        media = await self.telegram.download_media(
+            post,
+            settings.media_dir / "digests" / str(digest_id),
+            f"/media/digests/{digest_id}",
+        )
 
         db.execute(
             "INSERT INTO digest_items(digest_id, channel_title, channel_username, channel_avatar, message_id, "
-            "posted_at, text_html, link, media, decision, reason) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "posted_at, text_html, link, media, decision, reason, rule_id, personal_relevance) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 digest_id,
                 post.channel["title"],
@@ -226,6 +251,8 @@ class DigestRunner:
                 json.dumps(media, ensure_ascii=False),
                 decision,
                 reason,
+                rule_id,
+                relevance,
             ),
         )
         st.processed += 1

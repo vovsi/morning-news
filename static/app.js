@@ -7,13 +7,14 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const state = {
   digests: [],
   current: null,       // {digest, items}
-  showHidden: false,
+  hiddenOpen: false,   // "Скрыто: N" block expanded
   source: null,        // EventSource
   status: null,
 };
 
 const STATUS_LABELS = { done: "Готово", failed: "Ошибка", cancelled: "Остановлено", running: "Формируется" };
 const KIND_LABELS = { video: "Видео", document: "Файл", preview: "Превью ссылки" };
+const RULE_KIND_LABELS = { manual: "Вручную", topic: "Тема", source: "Источник", type: "Тип новостей" };
 
 /* ---------------- helpers ---------------- */
 
@@ -42,14 +43,23 @@ async function api(method, url, body) {
   return data;
 }
 
-function toast(message, type = "info") {
+/* action: optional {label, onClick} — a button inside the toast (e.g. "Отменить"). */
+function toast(message, type = "info", action = null) {
   const icon = { error: "circle-alert", success: "circle-check", info: "info" }[type];
   const el = document.createElement("div");
   el.className = `toast ${type}`;
-  el.innerHTML = `<i data-lucide="${icon}"></i><span>${esc(message)}</span>`;
+  el.innerHTML = `<i data-lucide="${icon}"></i><span>${esc(message)}</span>`
+    + (action ? `<button class="toast-action">${esc(action.label)}</button>` : "");
+  if (action) {
+    $(".toast-action", el).onclick = async e => {
+      e.currentTarget.disabled = true;
+      el.remove();
+      try { await action.onClick(); } catch (err) { toast(err.message, "error"); }
+    };
+  }
   $("#toasts").appendChild(el);
   icons();
-  setTimeout(() => el.remove(), type === "error" ? 7000 : 4000);
+  setTimeout(() => el.remove(), action ? 10000 : type === "error" ? 7000 : 4000);
 }
 
 async function withBusy(button, fn) {
@@ -83,6 +93,11 @@ function fmtTime(iso) {
 
 function fmtDateTime(iso) {
   return new Date(iso).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+function times(n) {
+  const mod10 = n % 10, mod100 = n % 100;
+  return mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14) ? `${n} раза` : `${n} раз`;
 }
 
 function initials(title) {
@@ -140,7 +155,7 @@ function showPanel(panel) {
   $$(".side-tab").forEach(t => t.classList.toggle("active", t.dataset.panel === panel));
   $$(".panel").forEach(p => p.classList.toggle("hidden", p.id !== `panel-${panel}`));
   history.replaceState(null, "", `#settings/${panel}`);
-  ({ telegram: renderTelegram, channels: loadChannels, prefs: loadFilters, llm: renderLLM })[panel]?.();
+  ({ telegram: renderTelegram, channels: loadChannels, prefs: () => { loadFilters(); loadProfile(); }, llm: renderLLM })[panel]?.();
 }
 
 /* ---------------- status ---------------- */
@@ -221,17 +236,15 @@ function renderFeed() {
   if (d.status !== "done") meta.push(`<span class="warn"><i data-lucide="triangle-alert"></i>${esc(STATUS_LABELS[d.status])}</span>`);
   if (d.errors) meta.push(`<span class="warn" title="${esc(d.error || "")}"><i data-lucide="circle-alert"></i>${d.errors} ошибок</span>`);
   $("#digest-meta").innerHTML = meta.join("");
-  $("#toggle-hidden-label").textContent = `Показать скрытые (${d.hidden})`;
 
-  const items = data.items.filter(i => state.showHidden || !i.hidden);
+  const items = data.items.filter(i => !i.hidden);
+  const hiddenItems = data.items.filter(i => i.hidden);
+  const html = [];
   if (!items.length) {
-    feed.innerHTML = `<div class="card empty"><i data-lucide="coffee"></i><h3>Новостей нет</h3>
-      <p>${d.total ? "Все новости за период отфильтрованы вашими правилами." : "За выбранный период в каналах ничего не публиковалось."}</p></div>`;
-    icons();
-    return;
+    html.push(`<div class="card empty"><i data-lucide="coffee"></i><h3>Новостей нет</h3>
+      <p>${d.total ? "Все новости за период отфильтрованы вашими правилами." : "За выбранный период в каналах ничего не публиковалось."}</p></div>`);
   }
   let lastDay = null;
-  const html = [];
   for (const item of items) {
     const date = new Date(item.posted_at);
     if (dayKey(date) !== lastDay) {
@@ -240,8 +253,34 @@ function renderFeed() {
     }
     html.push(renderPost(item));
   }
+  if (hiddenItems.length) {
+    html.push(`
+      <details class="card hidden-block" id="hidden-block"${state.hiddenOpen ? " open" : ""}>
+        <summary><i data-lucide="eye-off"></i><span>Скрыто: ${hiddenItems.length}</span><i data-lucide="chevron-down" class="chev"></i></summary>
+        <div class="hidden-list">${hiddenItems.map(renderPost).join("")}</div>
+      </details>`);
+  }
   feed.innerHTML = html.join("");
+  const block = $("#hidden-block");
+  if (block) block.ontoggle = () => { state.hiddenOpen = block.open; };
   icons();
+}
+
+function hideReason(item) {
+  const reason = item.rule_text || item.reason || "Скрыто фильтром";
+  const review = item.rule_id && item.rule_needs_review ? `
+    <div class="rule-review">
+      <i data-lucide="lightbulb"></i>
+      <span class="grow">Это правило уже ${times(item.rule_false_hides)} скрыло лишнее — измените или выключите его.</span>
+      <button class="btn small" data-rule-edit><i data-lucide="pencil"></i>Изменить</button>
+      ${item.rule_active ? `<button class="btn small" data-rule-off="${item.rule_id}"><i data-lucide="power"></i>Выключить</button>` : ""}
+    </div>` : "";
+  return `
+    <div class="hide-reason">
+      <i data-lucide="eye-off"></i>
+      <span class="grow">${esc(reason)}${item.rule_id && !item.rule_active ? ` <span class="muted">(правило выключено)</span>` : ""}</span>
+      <button class="btn small" data-restore="${item.id}"><i data-lucide="undo-2"></i>Зря скрыто</button>
+    </div>${review}`;
 }
 
 function renderPost(item) {
@@ -254,16 +293,19 @@ function renderPost(item) {
       </div>`).join("")}</div>` : "";
   const channelSub = item.channel_username ? `@${esc(item.channel_username)} · ` : "";
   return `
-    <article class="card post${item.hidden ? " is-hidden" : ""}">
+    <article class="card post${item.hidden ? " is-hidden" : ""}" data-item="${item.id}">
       <div class="post-head">
         ${avatar(item.channel_avatar, item.channel_title)}
         <div>
           <div class="post-channel">${esc(item.channel_title)}</div>
           <div class="post-time"><i data-lucide="clock"></i>${channelSub}${fmtDateTime(item.posted_at)}</div>
         </div>
-        <a class="icon-btn post-link" href="${esc(item.link)}" target="_blank" rel="noopener noreferrer" title="Открыть в Telegram"><i data-lucide="external-link"></i></a>
+        <div class="post-actions">
+          ${item.hidden ? "" : `<button class="btn ghost small dislike-btn" data-dislike="${item.id}" title="Не показывать похожее" aria-haspopup="menu"><i data-lucide="eye-off"></i><span>Не показывать похожее</span></button>`}
+          <a class="icon-btn post-link" href="${esc(item.link)}" target="_blank" rel="noopener noreferrer" title="Открыть в Telegram"><i data-lucide="external-link"></i></a>
+        </div>
       </div>
-      ${item.hidden || item.reason?.startsWith("Ошибка") ? `<div class="hide-reason"><i data-lucide="${item.hidden ? "eye-off" : "circle-alert"}"></i>${esc(item.reason || "Скрыто фильтром")}</div>` : ""}
+      ${item.hidden ? hideReason(item) : item.reason?.startsWith("Ошибка") ? `<div class="hide-reason"><i data-lucide="circle-alert"></i>${esc(item.reason)}</div>` : ""}
       ${mediaHtml}
       <div class="post-text">${sanitize(item.text_html)}</div>
     </article>`;
@@ -285,6 +327,137 @@ function emptyState() {
     <p>Нажмите «Получить новости» — соберу всё, что вышло с прошлого раза.</p></div>`;
 }
 
+/* ---------------- feed: "Не показывать похожее" ---------------- */
+
+const dislike = { itemId: null, kind: null, token: 0 };
+
+function findItem(id) {
+  return state.current?.items.find(i => i.id === Number(id));
+}
+
+async function reloadCurrent() {
+  const id = state.current?.digest?.id;
+  await loadDigests();
+  await loadDigest(id);
+}
+
+function openDislikeMenu(button) {
+  const menu = $("#dislike-menu");
+  if (!menu.classList.contains("hidden") && dislike.itemId === Number(button.dataset.dislike)) {
+    closeDislikeMenu();
+    return;
+  }
+  dislike.itemId = Number(button.dataset.dislike);
+  menu.classList.remove("hidden");
+  const r = button.getBoundingClientRect();
+  const h = menu.offsetHeight, w = menu.offsetWidth;
+  const top = r.bottom + 6 + h > window.innerHeight ? r.top - h - 6 : r.bottom + 6;
+  menu.style.top = `${Math.max(8, top)}px`;
+  menu.style.left = `${Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8))}px`;
+  $("button", menu).focus();
+}
+
+function closeDislikeMenu() {
+  $("#dislike-menu").classList.add("hidden");
+}
+
+function closeRuleModal() {
+  dislike.token++;  // ignore a suggestion that arrives after closing
+  $("#rule-modal").classList.add("hidden");
+}
+
+async function suggestRule() {
+  const token = ++dislike.token;
+  const body = $("#rule-body");
+  body.innerHTML = `<p class="muted rule-loading"><i data-lucide="loader-circle" class="spin"></i> Нейросеть формулирует правило…</p>`;
+  icons();
+  try {
+    const r = await api("POST", `/api/items/${dislike.itemId}/suggest_rule`, { kind: dislike.kind });
+    if (token !== dislike.token) return;
+    body.innerHTML = `
+      <p class="muted">Правило можно отредактировать. Новости, которые касаются вас лично, оно не скроет.</p>
+      <textarea id="rule-text" rows="3">${esc(r.text)}</textarea>
+      <div class="row end">
+        <button class="btn" data-close><i data-lucide="x"></i>Отмена</button>
+        <button class="btn primary" id="rule-save"><i data-lucide="check"></i><span>Сохранить</span></button>
+      </div>`;
+    icons();
+    const text = $("#rule-text");
+    text.focus();
+    text.setSelectionRange(text.value.length, text.value.length);
+    text.onkeydown = e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("#rule-save").click(); };
+    $("#rule-save").onclick = e => withBusy(e.currentTarget, saveRule);
+  } catch (e) {
+    if (token !== dislike.token) return;
+    body.innerHTML = `
+      <div class="callout bad"><i data-lucide="circle-alert"></i><p>${esc(e.message)}</p></div>
+      <div class="row end">
+        <button class="btn" data-close><i data-lucide="x"></i>Отмена</button>
+        <button class="btn primary" id="rule-retry"><i data-lucide="refresh-cw"></i>Повторить</button>
+      </div>`;
+    icons();
+    $("#rule-retry").onclick = suggestRule;
+  }
+}
+
+function chooseDislikeKind(kind) {
+  closeDislikeMenu();
+  if (!kind) return;
+  dislike.kind = kind;
+  $("#rule-modal").classList.remove("hidden");
+  suggestRule();
+}
+
+function animateOut(itemId) {
+  const card = $(`.post[data-item="${itemId}"]`);
+  if (!card) return Promise.resolve();
+  card.style.height = `${card.offsetHeight}px`;
+  card.offsetHeight;  // reflow so the transition starts from the current height
+  card.classList.add("leaving");
+  return new Promise(resolve => setTimeout(resolve, 280));
+}
+
+async function saveRule() {
+  const text = $("#rule-text").value.trim();
+  if (!text) { toast("Правило не может быть пустым", "error"); return; }
+  const itemId = dislike.itemId;
+  const r = await api("POST", "/api/filters/from_item", { item_id: itemId, kind: dislike.kind, text });
+  closeRuleModal();
+  await animateOut(itemId);
+  await reloadCurrent();
+  toast("Скрыто по правилу", "success", {
+    label: "Отменить",
+    onClick: async () => {
+      await api("POST", `/api/filters/${r.rule.id}/undo`, { item_id: itemId });
+      await reloadCurrent();
+      toast("Правило удалено, новость возвращена");
+    },
+  });
+}
+
+async function restoreItem(button) {
+  await withBusy(button, async () => {
+    const id = Number(button.dataset.restore);
+    const r = await api("POST", `/api/items/${id}/restore`);
+    await animateOut(id);
+    await reloadCurrent();
+    if (r.rule?.needs_review && r.rule.active) {
+      toast(`Правило «${r.rule.rule}» уже ${times(r.rule.false_hides)} скрыло лишнее — измените или выключите его`, "info",
+        { label: "К правилам", onClick: () => showView("settings", "prefs") });
+    } else {
+      toast("Новость возвращена в ленту", "success");
+    }
+  });
+}
+
+async function disableRule(button) {
+  await withBusy(button, async () => {
+    await api("PATCH", `/api/filters/${button.dataset.ruleOff}`, { active: false });
+    toast("Правило выключено", "success");
+    await reloadCurrent();
+  });
+}
+
 /* ---------------- feed: building & progress ---------------- */
 
 async function buildDigest() {
@@ -295,10 +468,23 @@ async function buildDigest() {
   });
 }
 
+async function resetDigests(button) {
+  if (!confirm("Удалить все собранные сводки и новости?\n\nСледующее «Получить новости» соберёт всё заново со вчерашнего дня. Каналы и правила останутся.")) return;
+  await withBusy(button, async () => {
+    await api("POST", "/api/digests/reset");
+    state.current = null;
+    toast("Новости удалены — можно собрать сводку заново", "success");
+    await refreshStatus();
+    await loadDigests();
+    await loadDigest();
+  });
+}
+
 function attachProgress() {
   if (state.source) state.source.close();
   $("#progress-card").classList.remove("hidden");
   $("#btn-build").disabled = true;
+  $("#btn-reset").disabled = true;
   const source = new EventSource("/api/digest/progress");
   state.source = source;
   source.onmessage = ev => {
@@ -348,6 +534,7 @@ function renderProgress(p) {
 async function finishProgress(p) {
   $("#progress-card").classList.add("hidden");
   $("#btn-build").disabled = false;
+  $("#btn-reset").disabled = false;
   if (p?.status === "done") toast(`Сводка готова: ${p.shown} новостей, скрыто ${p.hidden}`, "success");
   else if (p?.status === "failed") toast(`Ошибка: ${p.error}`, "error");
   else if (p?.status === "cancelled") toast("Остановлено — при следующем запуске эти новости соберутся снова", "info");
@@ -532,12 +719,20 @@ async function loadFilters() {
     list.innerHTML = `<div class="list-empty"><i data-lucide="filter-x"></i>Фильтров нет — в ленту попадут все новости</div>`;
   } else {
     list.innerHTML = filters.map((f, i) => `
-      <div class="list-item filter-item" data-id="${f.id}">
+      <div class="list-item filter-item${f.active ? "" : " disabled"}" data-id="${f.id}">
         <div class="filter-icon"><b>${i + 1}</b></div>
         <div class="grow">
           <div class="rule">${esc(f.rule)}</div>
           <div class="source"><i data-lucide="message-square-quote"></i><span>${esc(f.source_text)}</span></div>
+          <div class="rule-meta">
+            <span class="badge">${esc(RULE_KIND_LABELS[f.kind] || f.kind)}</span>
+            <span class="badge" title="Сколько новостей скрыло правило"><i data-lucide="eye-off"></i>скрыто ${f.hits}</span>
+            <span class="badge${f.needs_review ? " warn" : ""}" title="Сколько раз вы нажали «Зря скрыто»"><i data-lucide="undo-2"></i>зря скрыто ${f.false_hides}</span>
+            ${f.active ? "" : `<span class="badge"><i data-lucide="power-off"></i>выключено</span>`}
+          </div>
+          ${f.needs_review && f.active ? `<div class="rule-review"><i data-lucide="lightbulb"></i><span>Правило несколько раз скрыло нужное — уточните его текст или выключите.</span></div>` : ""}
         </div>
+        <button class="btn small" data-active="${f.active ? 0 : 1}"><i data-lucide="${f.active ? "power-off" : "power"}"></i>${f.active ? "Выключить" : "Включить"}</button>
         <button class="icon-btn" data-edit title="Редактировать"><i data-lucide="pencil"></i></button>
         <button class="icon-btn danger" data-del title="Удалить"><i data-lucide="trash-2"></i></button>
       </div>`).join("");
@@ -545,7 +740,12 @@ async function loadFilters() {
   $$(".filter-item", list).forEach(row => {
     const id = row.dataset.id;
     $("[data-del]", row).onclick = e => withBusy(e.currentTarget, async () => {
+      if (!confirm("Удалить правило?")) return;
       await api("DELETE", `/api/filters/${id}`);
+      loadFilters(); refreshStatus();
+    });
+    $("[data-active]", row).onclick = e => withBusy(e.currentTarget, async () => {
+      await api("PATCH", `/api/filters/${id}`, { active: e.currentTarget.dataset.active === "1" });
       loadFilters();
     });
     $("[data-edit]", row).onclick = () => {
@@ -566,6 +766,19 @@ async function loadFilters() {
     };
   });
   icons();
+}
+
+async function loadProfile() {
+  try { $("#profile-input").value = (await api("GET", "/api/profile")).text; }
+  catch (e) { toast(e.message, "error"); }
+}
+
+async function saveProfile(ev) {
+  ev.preventDefault();
+  await withBusy($("#btn-profile"), async () => {
+    await api("PUT", "/api/profile", { text: $("#profile-input").value });
+    toast("Сохранено", "success");
+  });
 }
 
 async function addFilter(ev) {
@@ -629,8 +842,8 @@ function bind() {
   $$(".tab").forEach(t => t.onclick = () => showView(t.dataset.view));
   $$(".side-tab").forEach(t => t.onclick = () => showPanel(t.dataset.panel));
   $("#btn-build").onclick = buildDigest;
+  $("#btn-reset").onclick = e => resetDigests(e.currentTarget);
   $("#btn-cancel").onclick = e => withBusy(e.currentTarget, () => api("POST", "/api/digest/cancel"));
-  $("#toggle-hidden").onchange = e => { state.showHidden = e.target.checked; renderFeed(); };
   $("#history-select").onchange = e => loadDigest(e.target.value).catch(err => toast(err.message, "error"));
 
   $("#channel-form").onsubmit = async e => {
@@ -645,8 +858,28 @@ function bind() {
 
   $("#filter-form").onsubmit = addFilter;
   $("#filter-input").onkeydown = e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) addFilter(e); };
+  $("#profile-form").onsubmit = saveProfile;
+
+  $("#dislike-menu").onclick = e => {
+    const item = e.target.closest("[data-kind]");
+    if (item) chooseDislikeKind(item.dataset.kind);
+  };
+  document.addEventListener("click", e => {
+    if (!e.target.closest("#dislike-menu, [data-dislike]")) closeDislikeMenu();
+  });
+  window.addEventListener("scroll", closeDislikeMenu, { passive: true });
+  window.addEventListener("resize", closeDislikeMenu);
+  $("#rule-modal").onclick = e => { if (e.target.id === "rule-modal" || e.target.closest("[data-close]")) closeRuleModal(); };
 
   $("#feed").onclick = e => {
+    const action = e.target.closest("[data-dislike], [data-restore], [data-rule-off], [data-rule-edit]");
+    if (action) {
+      if (action.dataset.dislike) openDislikeMenu(action);
+      else if (action.dataset.restore) restoreItem(action);
+      else if (action.dataset.ruleOff) disableRule(action);
+      else showView("settings", "prefs");
+      return;
+    }
     const media = e.target.closest("[data-full]");
     if (media) {
       $("#lightbox img").src = media.dataset.full;
@@ -657,7 +890,12 @@ function bind() {
   };
   $("#lightbox").onclick = () => $("#lightbox").classList.add("hidden");
   document.onkeydown = e => {
-    if (e.key === "Escape") { $("#lightbox").classList.add("hidden"); $("#modal").classList.add("hidden"); }
+    if (e.key === "Escape") {
+      $("#lightbox").classList.add("hidden");
+      $("#modal").classList.add("hidden");
+      closeDislikeMenu();
+      closeRuleModal();
+    }
   };
 }
 

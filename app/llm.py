@@ -1,5 +1,4 @@
 """LM Studio client (OpenAI-compatible API): preference summarizing and news filtering."""
-import json
 import logging
 import re
 from typing import Any
@@ -8,12 +7,12 @@ import httpx
 
 from . import db
 from .config import settings
-from .db import Decision, SettingKey
+from .db import RuleKind, SettingKey
+from .rules import RELEVANCE_MAX, RELEVANCE_MIN, Verdict, VerdictError, parse_verdict
 
 log = logging.getLogger("morning-news.llm")
 
 THINK_RE = re.compile(r"<think>.*?(?:</think>|$)", re.S)
-JSON_RE = re.compile(r"\{.*\}", re.S)
 
 PREFERENCE_SYSTEM = (
     "Ты помогаешь настроить фильтр новостной ленты из Telegram-каналов. "
@@ -27,25 +26,45 @@ PREFERENCE_SYSTEM = (
 )
 
 DECISION_SYSTEM = (
-    "Ты — фильтр персональной новостной ленты. Тебе дают пронумерованные правила пользователя "
-    "о том, какие новости скрывать (правила могут содержать исключения — когда новость нужно показать), "
-    "и одну новость из Telegram-канала.\n"
-    "Реши, скрыть новость (hide) или показать (show):\n"
-    "- hide — только если новость явно подпадает под какое-то правило и НЕ подпадает под его исключение;\n"
-    "- show — во всех остальных случаях, а также если сомневаешься.\n"
-    "Ответь строго JSON: {\"decision\": \"show\" | \"hide\", \"rule\": номер сработавшего правила или 0, "
+    "Ты — фильтр персональной новостной ленты. Тебе дают правила пользователя о том, какие новости "
+    "скрывать (у каждого правила номер в квадратных скобках; правила могут содержать исключения — "
+    "когда новость нужно показать), сведения о пользователе (если есть) и одну новость из Telegram-канала.\n"
+    "1. matched_rule_ids — номера правил, под которые новость явно подпадает с учётом их исключений. "
+    "Если не подпадает ни под одно или сомневаешься — пустой список.\n"
+    "2. personal_relevance — от 0 до 10: насколько новость касается пользователя лично "
+    "(его адреса, района, улицы, города, работы, компании, близких — по сведениям о пользователе). "
+    "0 — не касается или сведений нет, 10 — напрямую касается его (например, отключение воды на его улице).\n"
+    "Ответь строго JSON: {\"matched_rule_ids\": [номера], \"personal_relevance\": число 0-10, "
     "\"reason\": \"краткое объяснение на русском, до 15 слов\"}."
 )
 
 DECISION_SCHEMA = {
     "type": "object",
     "properties": {
-        "decision": {"type": "string", "enum": [Decision.SHOW, Decision.HIDE]},
-        "rule": {"type": "integer"},
+        "matched_rule_ids": {"type": "array", "items": {"type": "integer"}},
+        "personal_relevance": {"type": "integer", "minimum": RELEVANCE_MIN, "maximum": RELEVANCE_MAX},
         "reason": {"type": "string"},
     },
-    "required": ["decision", "rule", "reason"],
+    "required": ["matched_rule_ids", "personal_relevance", "reason"],
     "additionalProperties": False,
+}
+
+SUGGEST_SYSTEM = (
+    "Ты помогаешь настроить фильтр новостной ленты из Telegram-каналов. Пользователь нажал "
+    "«Не показывать похожее» на новости и уточнил, что именно ему не интересно. "
+    "Сформулируй ОДНО короткое правило на русском, которое начинается с «Не показывать:» "
+    "и занимает не больше 20 слов. Обобщи до категории, а не до конкретного события "
+    "(в скобках можно привести 2–3 примера), например: "
+    "«Не показывать: происшествия (пожары, ДТП) вне моего района». "
+    "Если в сведениях о пользователе есть его район, город или работа и тема может касаться его лично, "
+    "добавь исключение («кроме …» / «вне моего района»). Ответь только текстом правила, без кавычек."
+)
+
+SUGGEST_HINTS = {
+    RuleKind.TOPIC: "Скрывать эту ТЕМУ (о чём новость), из любых каналов.",
+    RuleKind.SOURCE: "Скрывать новости ЭТОГО ИСТОЧНИКА — канала «{channel}»; назови канал в правиле.",
+    RuleKind.TYPE: "Скрывать такой ТИП/ФОРМАТ новостей (реклама, розыгрыш, опрос, анонс, подборка, "
+                   "гороскоп, поздравление и т.п.), независимо от темы.",
 }
 
 
@@ -157,33 +176,35 @@ class LLMService:
             raise LLMError("Нейросеть вернула пустой ответ")
         return rule
 
-    async def decide(self, text: str, channel_title: str, rules: list[str]) -> tuple[str, str]:
-        rules_text = "\n".join(f"{i}. {rule}" for i, rule in enumerate(rules, 1))
+    async def suggest_rule(self, kind: str, text: str, channel_title: str, profile: str | None) -> str:
+        user = (
+            f"ЧТО СКРЫВАТЬ: {SUGGEST_HINTS[kind].format(channel=channel_title)}\n"
+            f"{_profile_block(profile)}"
+            f"НОВОСТЬ (канал «{channel_title}»):\n\"\"\"\n{text[:settings.llm_max_post_chars] or '(без текста)'}\n\"\"\""
+        )
+        rule = (await self.chat(SUGGEST_SYSTEM, user)).strip().strip("\"«»").strip()
+        if not rule:
+            raise LLMError("Нейросеть вернула пустой ответ")
+        return rule
+
+    async def decide(self, text: str, channel_title: str, rules: list[dict], profile: str | None) -> Verdict:
+        """Ask which rules match the item and how personally relevant it is.
+
+        `rules` are rows with `id` and `rule`; the LLM refers to them by id.
+        """
+        rules_text = "\n".join(f"[{rule['id']}] {rule['rule']}" for rule in rules)
         user = (
             f"ПРАВИЛА:\n{rules_text}\n\n"
+            f"{_profile_block(profile)}"
             f"НОВОСТЬ (канал «{channel_title}»):\n\"\"\"\n{text[:settings.llm_max_post_chars]}\n\"\"\""
         )
         raw = await self.chat(DECISION_SYSTEM, user, DECISION_SCHEMA)
-        return self._parse_decision(raw, rules)
+        try:
+            return parse_verdict(raw)
+        except VerdictError as e:
+            raise LLMError(f"Не удалось разобрать ответ нейросети: {e}") from e
 
-    @staticmethod
-    def _parse_decision(raw: str, rules: list[str]) -> tuple[str, str]:
-        match = JSON_RE.search(raw)
-        if match:
-            try:
-                data = json.loads(match.group(0))
-                decision = str(data.get("decision", "")).lower().strip()
-                reason = str(data.get("reason", "")).strip()
-                rule_no = data.get("rule")
-                if isinstance(rule_no, int) and 1 <= rule_no <= len(rules) and decision == Decision.HIDE:
-                    reason = f"Правило {rule_no}: {reason}" if reason else f"Правило {rule_no}"
-                if decision in (Decision.SHOW, Decision.HIDE):
-                    return decision, reason
-            except (ValueError, AttributeError):
-                pass
-        lowered = raw.lower()
-        if '"hide"' in lowered or lowered.startswith(Decision.HIDE):
-            return Decision.HIDE, raw[:200]
-        if '"show"' in lowered or lowered.startswith(Decision.SHOW):
-            return Decision.SHOW, raw[:200]
-        raise LLMError(f"Не удалось разобрать ответ нейросети: {raw[:200]}")
+
+def _profile_block(profile: str | None) -> str:
+    profile = (profile or "").strip()
+    return f"О ПОЛЬЗОВАТЕЛЕ:\n{profile}\n\n" if profile else ""

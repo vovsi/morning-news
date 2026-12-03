@@ -1,7 +1,10 @@
 """Morning News — FastAPI application: REST API, progress stream (SSE) and static UI."""
 import asyncio
+import html
 import json
 import logging
+import re
+import shutil
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -13,7 +16,7 @@ from pydantic import BaseModel
 
 from . import db
 from .config import settings
-from .db import ChannelState, Decision, DigestStatus, SettingKey
+from .db import ChannelState, Decision, DigestStatus, ItemRestored, RuleKind, RuleState, SettingKey
 from .digest import DigestError, DigestRunner
 from .llm import LLMError, LLMService
 from .telegram import TelegramError, TelegramService
@@ -78,6 +81,28 @@ class FilterIn(BaseModel):
 
 class FilterPatch(BaseModel):
     rule: str
+
+
+class FilterActiveIn(BaseModel):
+    active: bool
+
+
+class SuggestRuleIn(BaseModel):
+    kind: str
+
+
+class RuleFromItemIn(BaseModel):
+    item_id: int
+    kind: str
+    text: str
+
+
+class UndoRuleIn(BaseModel):
+    item_id: int
+
+
+class ProfileIn(BaseModel):
+    text: str = ""
 
 
 class ModelIn(BaseModel):
@@ -183,9 +208,22 @@ async def channels_delete(channel_id: int):
 
 # ---------- filters (preferences) ----------
 
-@app.get("/api/filters", summary="News filter rules")
+def _rule_row(row: dict | None) -> dict | None:
+    if row is not None:
+        row["needs_review"] = row["false_hides"] >= settings.rule_false_hides_warn
+    return row
+
+
+def _get_rule(filter_id: int) -> dict:
+    rule = _rule_row(db.query_one("SELECT * FROM filters WHERE id = ?", (filter_id,)))
+    if rule is None:
+        raise HTTPException(404, "Правило не найдено")
+    return rule
+
+
+@app.get("/api/filters", summary="News filter rules with statistics")
 async def filters_list():
-    return db.query("SELECT * FROM filters ORDER BY id")
+    return [_rule_row(row) for row in db.query("SELECT * FROM filters ORDER BY id")]
 
 
 @app.post("/api/filters", summary="Turn a free-text preference into a filter rule via LLM")
@@ -198,7 +236,7 @@ async def filters_add(body: FilterIn):
         "INSERT INTO filters(source_text, rule, created_at) VALUES(?, ?, ?)",
         (text, rule, db.now_iso()),
     )
-    return db.query_one("SELECT * FROM filters WHERE id = ?", (filter_id,))
+    return _get_rule(filter_id)
 
 
 @app.put("/api/filters/{filter_id}", summary="Edit a filter rule manually")
@@ -206,14 +244,128 @@ async def filters_update(filter_id: int, body: FilterPatch):
     rule = body.rule.strip()
     if not rule:
         raise HTTPException(400, "Правило не может быть пустым")
-    db.execute("UPDATE filters SET rule = ? WHERE id = ?", (rule, filter_id))
-    return db.query_one("SELECT * FROM filters WHERE id = ?", (filter_id,))
+    # The rule was reworded — previous "Зря скрыто" no longer apply to it.
+    db.execute("UPDATE filters SET rule = ?, false_hides = 0 WHERE id = ?", (rule, filter_id))
+    return _get_rule(filter_id)
+
+
+@app.patch("/api/filters/{filter_id}", summary="Enable or disable a filter rule")
+async def filters_set_active(filter_id: int, body: FilterActiveIn):
+    state = RuleState.ACTIVE if body.active else RuleState.INACTIVE
+    db.execute("UPDATE filters SET active = ? WHERE id = ?", (state, filter_id))
+    return _get_rule(filter_id)
 
 
 @app.delete("/api/filters/{filter_id}", summary="Delete a filter rule")
 async def filters_delete(filter_id: int):
     db.execute("DELETE FROM filters WHERE id = ?", (filter_id,))
     return {"ok": True}
+
+
+# ---------- "Не показывать похожее" ----------
+
+TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _plain_text(text_html: str | None) -> str:
+    return html.unescape(TAG_RE.sub(" ", (text_html or "").replace("<br>", "\n"))).strip()
+
+
+def _get_item(item_id: int) -> dict:
+    item = db.query_one("SELECT * FROM digest_items WHERE id = ?", (item_id,))
+    if item is None:
+        raise HTTPException(404, "Новость не найдена")
+    return item
+
+
+def _check_kind(kind: str) -> None:
+    if kind not in RuleKind.FROM_ITEM:
+        raise HTTPException(400, "Неизвестный вариант правила")
+
+
+def _set_item_decision(item: dict, decision: str, rule_id: int | None, reason: str | None,
+                       restored: int = ItemRestored.NO) -> None:
+    """Move an item between feed and hidden block, keeping digest counters in sync."""
+    db.execute(
+        "UPDATE digest_items SET decision = ?, rule_id = ?, reason = ?, restored = ? WHERE id = ?",
+        (decision, rule_id, reason, restored, item["id"]),
+    )
+    if decision != item["decision"]:
+        delta = 1 if decision == Decision.HIDE else -1
+        db.execute(
+            "UPDATE digests SET hidden = hidden + ?, shown = shown - ? WHERE id = ?",
+            (delta, delta, item["digest_id"]),
+        )
+
+
+@app.post("/api/items/{item_id}/suggest_rule", summary="Ask LLM to formulate a rule for news like this one")
+async def items_suggest_rule(item_id: int, body: SuggestRuleIn):
+    _check_kind(body.kind)
+    item = _get_item(item_id)
+    text = await llm.suggest_rule(
+        body.kind, _plain_text(item["text_html"]), item["channel_title"], db.get_setting(SettingKey.PROFILE),
+    )
+    return {"kind": body.kind, "text": text}
+
+
+@app.post("/api/filters/from_item", summary="Save a rule created from a news item and hide that item")
+async def filters_from_item(body: RuleFromItemIn):
+    _check_kind(body.kind)
+    text = body.text.strip()
+    if not text:
+        raise HTTPException(400, "Правило не может быть пустым")
+    item = _get_item(body.item_id)
+    snippet = _plain_text(item["text_html"])[:160]
+    filter_id = db.execute(
+        "INSERT INTO filters(source_text, rule, created_at, kind, source_channel, active, hits) "
+        "VALUES(?, ?, ?, ?, ?, ?, ?)",
+        (
+            f"«Не показывать похожее» на новость «{item['channel_title']}»: {snippet}",
+            text,
+            db.now_iso(),
+            body.kind,
+            item["channel_title"],
+            RuleState.ACTIVE,
+            1,  # it has just hidden this item
+        ),
+    )
+    _set_item_decision(item, Decision.HIDE, filter_id, text)
+    return {"rule": _get_rule(filter_id), "item_id": item["id"]}
+
+
+@app.post("/api/filters/{filter_id}/undo", summary="Undo a just created rule and bring its item back")
+async def filters_undo(filter_id: int, body: UndoRuleIn):
+    item = _get_item(body.item_id)
+    if item["rule_id"] == filter_id:
+        _set_item_decision(item, Decision.SHOW, None, None)
+    db.execute("DELETE FROM filters WHERE id = ?", (filter_id,))
+    return {"ok": True}
+
+
+@app.post("/api/items/{item_id}/restore", summary="\"Зря скрыто\": return the item to the feed")
+async def items_restore(item_id: int):
+    item = _get_item(item_id)
+    if item["decision"] != Decision.HIDE:
+        raise HTTPException(400, "Новость не скрыта")
+    _set_item_decision(item, Decision.SHOW, item["rule_id"], item["reason"], ItemRestored.YES)
+    rule = None
+    if item["rule_id"] is not None:
+        db.execute("UPDATE filters SET false_hides = false_hides + 1 WHERE id = ?", (item["rule_id"],))
+        rule = _rule_row(db.query_one("SELECT * FROM filters WHERE id = ?", (item["rule_id"],)))
+    return {"item_id": item_id, "rule": rule}
+
+
+# ---------- profile ----------
+
+@app.get("/api/profile", summary="Free-text info about the user for personal relevance")
+async def profile_get():
+    return {"text": db.get_setting(SettingKey.PROFILE) or ""}
+
+
+@app.put("/api/profile", summary="Save info about the user (address, district, work…)")
+async def profile_put(body: ProfileIn):
+    db.set_setting(SettingKey.PROFILE, body.text.strip() or None)
+    return {"text": body.text.strip()}
 
 
 # ---------- LLM ----------
@@ -267,16 +419,30 @@ async def digests_list():
     return db.query("SELECT * FROM digests WHERE status <> ? ORDER BY id DESC", (DigestStatus.RUNNING,))
 
 
+@app.post("/api/digests/reset", summary="Delete all collected news and reset channel watermarks")
+async def digests_reset():
+    """Next digest starts from scratch: channels, rules and Telegram session are kept."""
+    if runner.running:
+        raise HTTPException(400, "Сводка формируется — дождитесь окончания или остановите её")
+    db.execute("DELETE FROM digests")  # digest_items go by ON DELETE CASCADE
+    db.execute("UPDATE channels SET fetched_until = NULL")
+    shutil.rmtree(settings.media_dir / "digests", ignore_errors=True)
+    return {"ok": True}
+
+
 def _digest_payload(digest: dict | None):
     if digest is None:
         return {"digest": None, "items": []}
     items = db.query(
-        "SELECT * FROM digest_items WHERE digest_id = ? ORDER BY posted_at, id",
+        "SELECT i.*, f.rule AS rule_text, f.active AS rule_active, f.false_hides AS rule_false_hides "
+        "FROM digest_items i LEFT JOIN filters f ON f.id = i.rule_id "
+        "WHERE i.digest_id = ? ORDER BY i.posted_at, i.id",
         (digest["id"],),
     )
     for item in items:
         item["media"] = json.loads(item["media"] or "[]")
         item["hidden"] = item["decision"] == Decision.HIDE
+        item["rule_needs_review"] = (item["rule_false_hides"] or 0) >= settings.rule_false_hides_warn
     return {"digest": digest, "items": items}
 
 

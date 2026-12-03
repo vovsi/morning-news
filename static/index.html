@@ -33,6 +33,7 @@
         <p class="muted" id="period-hint"></p>
       </div>
       <div class="hero-actions">
+        <button class="btn ghost" id="btn-reset" title="Удалить собранные новости и собрать их заново"><i data-lucide="rotate-ccw"></i><span>Сбросить новости</span></button>
         <button class="btn primary" id="btn-build"><i data-lucide="sparkles"></i><span>Получить новости</span></button>
       </div>
     </div>
@@ -58,7 +59,6 @@
     <div class="digest-bar hidden" id="digest-bar">
       <div class="digest-meta" id="digest-meta"></div>
       <div class="digest-controls">
-        <label class="switch"><input type="checkbox" id="toggle-hidden"><span class="slider"></span><span id="toggle-hidden-label">Показать скрытые</span></label>
         <label class="select-wrap" title="История сводок">
           <i data-lucide="history"></i>
           <select id="history-select"></select>
@@ -75,7 +75,7 @@
       <aside class="side-nav">
         <button class="side-tab active" data-panel="telegram"><i data-lucide="send"></i><span>Telegram</span></button>
         <button class="side-tab" data-panel="channels"><i data-lucide="radio-tower"></i><span>Каналы</span></button>
-        <button class="side-tab" data-panel="prefs"><i data-lucide="filter"></i><span>Предпочтения</span></button>
+        <button class="side-tab" data-panel="prefs"><i data-lucide="filter"></i><span>Мои правила</span></button>
         <button class="side-tab" data-panel="llm"><i data-lucide="cpu"></i><span>Нейросеть</span></button>
       </aside>
 
@@ -100,7 +100,7 @@
 
         <!-- Preferences -->
         <div class="card panel hidden" id="panel-prefs">
-          <h2><i data-lucide="filter"></i> Мои предпочтения</h2>
+          <h2><i data-lucide="filter"></i> Мои правила</h2>
           <p class="muted">Опишите своими словами, что вы <b>не хотите</b> видеть. Нейросеть превратит это в правило фильтра.
             Можно указывать исключения — например: <i>«не показывай отключения воды, если это не мой район Оболонь или улица Героев Днепра»</i>.</p>
           <form id="filter-form">
@@ -110,6 +110,15 @@
             </div>
           </form>
           <div id="filters-list" class="list"></div>
+
+          <form class="profile-box" id="profile-form">
+            <h3><i data-lucide="user-round"></i> Обо мне</h3>
+            <p class="muted">Адрес, район, город, работа. Новости, которые касаются вас лично, правила не скрывают никогда.</p>
+            <textarea id="profile-input" rows="2" placeholder="Например: живу в Киеве на Оболони, ул. Героев Днепра; работаю в IT-компании на Подоле"></textarea>
+            <div class="row end">
+              <button class="btn" type="submit" id="btn-profile"><i data-lucide="save"></i><span>Сохранить</span></button>
+            </div>
+          </form>
         </div>
 
         <!-- LLM -->
@@ -130,6 +139,24 @@
     </div>
     <div class="input-icon"><i data-lucide="search"></i><input id="dialogs-search" placeholder="Поиск…" autocomplete="off"></div>
     <div id="dialogs-list" class="list scroll"></div>
+  </div>
+</div>
+
+<div class="menu hidden" id="dislike-menu" role="menu">
+  <button role="menuitem" data-kind="topic"><i data-lucide="tag"></i>Эту тему</button>
+  <button role="menuitem" data-kind="source"><i data-lucide="radio-tower"></i>Этот источник</button>
+  <button role="menuitem" data-kind="type"><i data-lucide="shapes"></i>Такой тип новостей</button>
+  <div class="menu-sep"></div>
+  <button role="menuitem" data-kind=""><i data-lucide="x"></i>Отмена</button>
+</div>
+
+<div class="modal hidden" id="rule-modal">
+  <div class="modal-box card">
+    <div class="modal-head">
+      <h3><i data-lucide="eye-off"></i> Не показывать похожее</h3>
+      <button class="icon-btn" data-close><i data-lucide="x"></i></button>
+    </div>
+    <div id="rule-body"></div>
   </div>
 </div>
 

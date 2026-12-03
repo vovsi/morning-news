@@ -26,6 +26,26 @@ class ChannelState:
 
 class SettingKey:
     LLM_MODEL = "llm_model"
+    PROFILE = "profile"
+
+
+class RuleKind:
+    MANUAL = "manual"   # written by the user in settings
+    TOPIC = "topic"     # "Не показывать похожее" → this topic
+    SOURCE = "source"   # → this channel
+    TYPE = "type"       # → this type of news (ads, polls, digests…)
+
+    FROM_ITEM = (TOPIC, SOURCE, TYPE)
+
+
+class RuleState:
+    INACTIVE = 0
+    ACTIVE = 1
+
+
+class ItemRestored:
+    NO = 0
+    YES = 1  # user pressed "Зря скрыто"
 
 
 SCHEMA = """
@@ -108,10 +128,24 @@ def connect() -> None:
     )
 
 
+def _add_column(table: str, column: str, ddl: str) -> None:
+    columns = {row["name"] for row in query(f"PRAGMA table_info({table})")}
+    if column not in columns:
+        execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+
+
 def _migrate() -> None:
-    columns = {row["name"] for row in query("PRAGMA table_info(channels)")}
-    if "fetched_until" not in columns:
-        execute("ALTER TABLE channels ADD COLUMN fetched_until TEXT")
+    _add_column("channels", "fetched_until", "TEXT")
+    # Rules ("filters"): kind, source channel, on/off and statistics.
+    _add_column("filters", "kind", f"TEXT NOT NULL DEFAULT '{RuleKind.MANUAL}'")
+    _add_column("filters", "source_channel", "TEXT")
+    _add_column("filters", "active", f"INTEGER NOT NULL DEFAULT {RuleState.ACTIVE}")
+    _add_column("filters", "hits", "INTEGER NOT NULL DEFAULT 0")
+    _add_column("filters", "false_hides", "INTEGER NOT NULL DEFAULT 0")
+    # Which rule hid the item, how personally relevant it is, whether it was restored.
+    _add_column("digest_items", "rule_id", "INTEGER REFERENCES filters(id) ON DELETE SET NULL")
+    _add_column("digest_items", "personal_relevance", "INTEGER")
+    _add_column("digest_items", "restored", f"INTEGER NOT NULL DEFAULT {ItemRestored.NO}")
 
 
 def close() -> None:
