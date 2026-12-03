@@ -336,7 +336,7 @@ textarea { resize: vertical; }
 
 /* back to top */
 .to-top {
-  position: fixed; left: max(16px, calc(50% - 360px - 84px)); bottom: 28px; z-index: 40;
+  position: fixed; left: 24px; bottom: 24px; z-index: 40;
   width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center;
   border: 0; cursor: pointer; color: #fff;
   background: linear-gradient(135deg, var(--accent-2), var(--accent));
