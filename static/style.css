@@ -336,16 +336,18 @@ textarea { resize: vertical; }
 
 /* back to top */
 .to-top {
-  position: fixed; left: max(16px, calc(50% - 360px - 72px)); bottom: 24px; z-index: 40;
-  width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
-  background: var(--surface); color: var(--muted); border: 1px solid var(--border);
-  box-shadow: var(--shadow); cursor: pointer;
-  opacity: 0; visibility: hidden; transform: translateY(8px);
-  transition: opacity .2s, transform .2s, visibility .2s, color .15s, border-color .15s;
+  position: fixed; left: max(16px, calc(50% - 360px - 84px)); bottom: 28px; z-index: 40;
+  width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center;
+  border: 0; cursor: pointer; color: #fff;
+  background: linear-gradient(135deg, var(--accent-2), var(--accent));
+  box-shadow: 0 6px 18px rgba(249,115,22,.35), 0 2px 4px rgba(0,0,0,.08), inset 0 1px 0 rgba(255,255,255,.35);
+  transition: transform .2s ease, box-shadow .2s ease, filter .2s ease;
 }
-.to-top.visible { opacity: 1; visibility: visible; transform: none; }
-.to-top:hover { color: var(--accent); border-color: var(--accent); }
-.to-top svg.lucide { width: 20px; height: 20px; }
+.to-top:hover { transform: translateY(-3px); box-shadow: 0 10px 26px rgba(249,115,22,.45), 0 3px 6px rgba(0,0,0,.1), inset 0 1px 0 rgba(255,255,255,.35); }
+.to-top:active { transform: translateY(0) scale(.94); filter: brightness(.95); }
+.to-top:focus-visible { outline: 3px solid var(--accent-soft); outline-offset: 3px; }
+.to-top svg.lucide { width: 22px; height: 22px; stroke-width: 2.5; transition: transform .2s ease; }
+.to-top:hover svg.lucide { transform: translateY(-2px); }
 
 @media (max-width: 760px) {
   .topbar { padding: 10px 16px; gap: 12px; }
