@@ -218,6 +218,11 @@ class DigestRunner:
                     )
                     st.hidden += 1
                 else:
+                    # Replace the reason of the previous check (e.g. an old LLM error).
+                    db.execute(
+                        "UPDATE digest_items SET reason = ?, personal_relevance = ? WHERE id = ? AND decision = ?",
+                        (reason, relevance, item["id"], Decision.SHOW),
+                    )
                     st.shown += 1
                 st.processed += 1
 
