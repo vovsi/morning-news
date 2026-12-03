@@ -899,7 +899,45 @@ function bind() {
   };
 }
 
+/* ---------------- theme ---------------- */
+
+const THEMES = ["system", "light", "dark"];
+const THEME_META = {
+  system: { icon: "sun-moon", label: "Тема: как в системе" },
+  light: { icon: "sun", label: "Тема: светлая" },
+  dark: { icon: "moon", label: "Тема: тёмная" },
+};
+
+function currentTheme() {
+  return document.documentElement.dataset.theme || "system";
+}
+
+function applyTheme(theme) {
+  const root = document.documentElement;
+  if (theme === "system") delete root.dataset.theme;
+  else root.dataset.theme = theme;
+  try {
+    if (theme === "system") localStorage.removeItem("theme");
+    else localStorage.setItem("theme", theme);
+  } catch { /* storage unavailable */ }
+  const btn = $("#btn-theme");
+  const meta = THEME_META[theme];
+  btn.title = meta.label;
+  btn.setAttribute("aria-label", meta.label);
+  btn.innerHTML = `<i data-lucide="${meta.icon}"></i>`;
+  icons();
+}
+
+function bindTheme() {
+  applyTheme(currentTheme());
+  $("#btn-theme").addEventListener("click", () => {
+    const next = THEMES[(THEMES.indexOf(currentTheme()) + 1) % THEMES.length];
+    applyTheme(next);
+  });
+}
+
 async function init() {
+  bindTheme();
   bind();
   icons();
   const [view, panel] = location.hash.replace("#", "").split("/");

@@ -15,8 +15,10 @@
   --shadow: 0 1px 2px rgba(0,0,0,.04), 0 4px 16px rgba(0,0,0,.05);
 }
 
+/* Theme: system by default, forced via <html data-theme="light|dark"> */
+:root { color-scheme: light; }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #141312;
     --surface: #1d1b19;
     --surface-2: #262320;
@@ -25,7 +27,19 @@
     --muted: #9c948b;
     --accent-soft: #3a2615;
     --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 16px rgba(0,0,0,.25);
+    color-scheme: dark;
   }
+}
+:root[data-theme="dark"] {
+  --bg: #141312;
+  --surface: #1d1b19;
+  --surface-2: #262320;
+  --border: #34302c;
+  --text: #ece8e3;
+  --muted: #9c948b;
+  --accent-soft: #3a2615;
+  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 16px rgba(0,0,0,.25);
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -68,6 +82,7 @@ svg.lucide { width: 18px; height: 18px; stroke-width: 2; flex-shrink: 0; }
 .pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 .pill.ok .dot { background: var(--ok); }
 .pill.bad .dot { background: var(--danger); }
+.theme-toggle { width: 34px; height: 34px; }
 
 main { max-width: 1060px; margin: 0 auto; padding: 24px; }
 

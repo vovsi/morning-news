@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Morning News</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <script>
+    try { const t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch {}
+  </script>
   <link rel="stylesheet" href="/static/style.css">
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
 </head>
@@ -21,6 +24,7 @@
   <div class="status-pills">
     <span class="pill" id="pill-tg" title="Telegram"><i data-lucide="send"></i><span class="dot"></span></span>
     <span class="pill" id="pill-llm" title="LM Studio"><i data-lucide="brain"></i><span class="dot"></span></span>
+    <button class="icon-btn theme-toggle" id="btn-theme"></button>
   </div>
 </header>
 
