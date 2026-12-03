@@ -18,6 +18,8 @@ from telethon.errors import (
 )
 from telethon.tl.types import Channel, Message, MessageMediaWebPage, PeerChannel, WebPage
 
+from .i18n import t
+
 from .config import settings
 
 log = logging.getLogger("morning-news.telegram")
@@ -69,7 +71,7 @@ class TelegramService:
 
     async def client(self) -> TelegramClient:
         if not self.configured:
-            raise TelegramError("TG_API_ID и TG_API_HASH не заданы в .env")
+            raise TelegramError(t("tg.no_keys"))
         async with self._lock:
             if self._client is None:
                 settings.data_dir.mkdir(parents=True, exist_ok=True)
@@ -89,7 +91,7 @@ class TelegramService:
     async def authorized_client(self) -> TelegramClient:
         client = await self.client()
         if not await client.is_user_authorized():
-            raise TelegramError("Telegram не подключён — авторизуйтесь в настройках")
+            raise TelegramError(t("tg.not_connected"))
         return client
 
     async def disconnect(self) -> None:
@@ -128,29 +130,29 @@ class TelegramService:
     async def send_code(self, phone: str | None) -> None:
         phone = (phone or settings.tg_phone).strip()
         if not phone:
-            raise TelegramError("Укажите номер телефона (или TG_PHONE в .env)")
+            raise TelegramError(t("tg.phone_required"))
         client = await self.client()
         try:
             sent = await client.send_code_request(phone)
         except PhoneNumberInvalidError:
-            raise TelegramError("Неверный номер телефона")
+            raise TelegramError(t("tg.bad_phone"))
         except FloodWaitError as e:
-            raise TelegramError(f"Слишком много попыток, подождите {e.seconds} сек.")
+            raise TelegramError(t("tg.flood", seconds=e.seconds))
         self._phone = phone
         self._code_hash = sent.phone_code_hash
         self._password_needed = False
 
     async def sign_in(self, code: str) -> dict[str, bool]:
         if not self._code_hash:
-            raise TelegramError("Сначала запросите код")
+            raise TelegramError(t("tg.code_first"))
         client = await self.client()
         try:
             await client.sign_in(phone=self._phone, code=code.strip(), phone_code_hash=self._code_hash)
         except PhoneCodeInvalidError:
-            raise TelegramError("Неверный код")
+            raise TelegramError(t("tg.bad_code"))
         except PhoneCodeExpiredError:
             self._code_hash = None
-            raise TelegramError("Код устарел, запросите новый")
+            raise TelegramError(t("tg.code_expired"))
         except SessionPasswordNeededError:
             if settings.tg_password:
                 await self.sign_in_password(settings.tg_password)
@@ -165,7 +167,7 @@ class TelegramService:
         try:
             await client.sign_in(password=password)
         except PasswordHashInvalidError:
-            raise TelegramError("Неверный пароль двухфакторной аутентификации")
+            raise TelegramError(t("tg.bad_password"))
         self._reset_login()
 
     async def logout(self) -> None:
@@ -203,9 +205,9 @@ class TelegramService:
             else:
                 entity = await client.get_entity(self._normalize_ref(ref or ""))
         except (ValueError, TypeError) as e:
-            raise TelegramError(f"Канал не найден: {e}")
+            raise TelegramError(t("tg.channel_not_found", error=e))
         if not isinstance(entity, Channel):
-            raise TelegramError("Это не канал и не группа")
+            raise TelegramError(t("tg.not_channel"))
         return {
             "tg_id": entity.id,
             "title": entity.title,
@@ -217,7 +219,7 @@ class TelegramService:
     def _normalize_ref(ref: str) -> Any:
         ref = ref.strip()
         if not ref:
-            raise TelegramError("Укажите @username или ссылку на канал")
+            raise TelegramError(t("tg.ref_required"))
         match = LINK_RE.match(ref)
         if match:
             path = match.group(1)

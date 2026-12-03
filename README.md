@@ -1,94 +1,107 @@
 # ☀️ Morning News
 
-Локальная утренняя сводка новостей из Telegram-каналов с фильтрацией через локальную нейросеть (LM Studio).
-Работает в Docker на macOS, Windows и Linux.
+A local morning digest of Telegram channels, filtered by a local AI model (LM Studio).
+Runs in Docker on macOS, Windows and Linux. The UI is available in English and Russian.
 
-- собирает посты с момента прошлого успешного получения до текущего момента — ни одна новость не теряется, как часто ни нажимай (первый раз и для новых каналов — с 00:00 вчерашнего дня; отменённая или упавшая сводка отметку не сдвигает);
-- каждую новость отдельно проверяет нейросеть по вашим правилам: показать или скрыть;
-- прогресс в реальном времени: собрано / обработано / показано / скрыто, прошло / осталось / всего;
-- лента от старых к новым: картинки, текст, канал, время, ссылка на пост;
-- правила задаются обычным текстом, включая исключения («не показывай отключения воды, кроме моего района»).
+- collects posts from the last successful fetch up to now, so no news is lost however often you press the button (the first time and for new channels it starts at 00:00 yesterday; a cancelled or failed digest doesn't move the mark);
+- the AI checks every post against your rules: show or hide;
+- real-time progress: collected / processed / shown / hidden, elapsed / remaining / total;
+- the feed goes from oldest to newest: images, text, channel, time, link to the post;
+- rules are written in plain words, exceptions included (“don't show water outages except in my district”).
 
-## Требования
+## Requirements
 
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (или Docker Engine + Compose на Linux);
-- [LM Studio](https://lmstudio.ai/) с загруженной моделью и запущенным сервером (Developer → Start Server, порт 1234);
-- `api_id` и `api_hash` Telegram — https://my.telegram.org/apps.
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (or Docker Engine + Compose on Linux);
+- [LM Studio](https://lmstudio.ai/) with a loaded model and a running server (Developer → Start Server, port 1234);
+- Telegram `api_id` and `api_hash`: https://my.telegram.org/apps.
 
-## Первый запуск
+## First run
 
 ```bash
 cp .env.example .env
 ```
 
-Заполните в `.env`: `TG_API_ID`, `TG_API_HASH`, `TG_PHONE` (опционально `TG_PASSWORD` для 2FA).
+Fill in `.env`: `TG_API_ID`, `TG_API_HASH`, `TG_PHONE` (optionally `TG_PASSWORD` for 2FA).
 
 ```bash
 docker compose up -d --build
 ```
 
-Откройте http://localhost:8765 → **Настройки**:
+Open http://localhost:8765 → **Settings**:
 
-1. **Telegram** — «Получить код», ввести код из Telegram (и пароль 2FA, если есть).
-2. **Каналы** — добавить по `@username` / ссылке или выбрать из своих подписок.
-3. **Мои правила** — описать, что не хотите видеть; нейросеть сформулирует правило (его можно отредактировать). Там же блок **Обо мне** (адрес, район, работа): что касается вас лично, правилами не скрывается.
-4. **Нейросеть** — проверить подключение к LM Studio и выбрать модель.
+1. **Telegram**: press “Get code” and enter the code from Telegram (and the 2FA password, if you have one).
+2. **Channels**: add them by `@username` or link, or pick from your subscriptions.
+3. **My rules**: describe what you don't want to see; the AI turns it into a rule (you can edit it). The **About me** block (address, district, work) is there too: anything that concerns you personally is never hidden by rules.
+4. **AI model**: check the LM Studio connection and choose a model.
+5. **Interface**: switch the language (English by default). New AI rules are written in the chosen language.
 
-## Каждое утро
+## Every morning
 
 ```bash
 docker compose up -d
 ```
 
-http://localhost:8765 → **Получить новости**.
+http://localhost:8765 → **Get news**.
 
-Остановить:
+To stop:
 
 ```bash
 docker compose down
 ```
 
-## «Не показывать похожее»
+After changing the code, rebuild the container: the app and static files are baked into the image.
 
-- На карточке новости кнопка **Не показывать похожее** → «Эту тему / Этот источник / Такой тип новостей».
-- Нейросеть предлагает короткое правило («Не показывать: происшествия (пожары, ДТП) вне моего района»); его можно отредактировать, сохранить или отменить.
-- После сохранения новость сразу уходит из ленты, внизу уведомление **«Скрыто по правилу. Отменить»** — отмена удаляет правило и возвращает новость.
-- Новое правило применяется к этой новости сразу, к остальным — при следующем «Получить новости».
+```bash
+docker compose up -d --build
+```
 
-Как работает фильтр: активные правила (с их id) и текст «Обо мне» передаются в промпт оценки. Нейросеть возвращает
-`matched_rule_ids` и `personal_relevance` (0–10). Новость скрывается, если сработало правило и
-`personal_relevance < PERSONAL_RELEVANCE_THRESHOLD` (по умолчанию 7). Ошибка или некорректный ответ нейросети —
-новость показывается без фильтрации, ошибка пишется в лог.
+## “Don't show similar”
 
-Скрытые новости не удаляются: внизу ленты свёрнутый блок **Скрыто: N** с причиной (текст правила) и кнопкой
-**Зря скрыто** — она возвращает новость и увеличивает счётчик ошибок правила. После `RULE_FALSE_HIDES_WARN` (2) таких
-случаев рядом с правилом появляется предложение изменить или выключить его. В **Настройки → Мои правила** —
-статистика (скрыто / зря скрыто) и кнопки «Выключить / Удалить»; правка текста обнуляет счётчик «зря скрыто».
+- Every news card has a **Don't show similar** button → “This topic / This source / This type of news”.
+- The AI suggests a short rule (“Don't show: incidents (fires, car crashes) outside my district”); you can edit, save or cancel it.
+- Once saved, the post leaves the feed right away and a **“Hidden by the rule. Undo”** notice appears; undo deletes the rule and brings the post back.
+- The new rule applies to this post immediately and to the others on the next “Get news”.
 
-**Сбросить новости** (рядом с «Получить новости») удаляет все собранные сводки и картинки и сбрасывает отметки
-каналов — следующая сводка соберётся заново со вчерашнего дня. Каналы, правила и вход в Telegram остаются.
+How the filter works: active rules (with their ids) and the “About me” text go into the evaluation prompt. The AI returns
+`matched_rule_ids` and `personal_relevance` (0–10). A post is hidden when a rule matched and
+`personal_relevance < PERSONAL_RELEVANCE_THRESHOLD` (7 by default). If the AI fails or returns a malformed answer,
+the post is shown unfiltered and the error is logged.
 
-## Тесты
+Hidden posts are not deleted: at the bottom of the feed there's a collapsed **Hidden: N** block with the reason (the rule text)
+and a **Wrongly hidden** button, which brings the post back and increments the rule's error counter. After
+`RULE_FALSE_HIDES_WARN` (2) such cases the app suggests editing or disabling the rule. **Settings → My rules** shows
+statistics (hidden / wrongly hidden) and “Disable / Delete” buttons; editing the text resets the “wrongly hidden” counter.
+
+**Reset news** (next to “Get news”) deletes all collected digests and images and resets the channel marks,
+so the next digest is collected again since yesterday. Channels, rules and the Telegram login are kept.
+
+## Language
+
+The UI language is stored in the browser (`localStorage`) and sent with every API request in the `X-Lang` header (`en` or `ru`).
+The server uses it for error messages and for the language the AI writes rules in. Translations:
+`static/i18n.js` (UI) and `app/i18n.py` (server).
+
+## Tests
 
 ```bash
 docker run --rm -v "$PWD":/src -w /src morning-news:latest sh -c "pip install -q -r requirements-dev.txt && python -m pytest -q"
 ```
 
-## Данные и секреты
+## Data and secrets
 
-- все ключи и логины — только в `.env` (в git не попадает);
-- база SQLite, сессия Telegram и картинки — в папке `data/` (в git не попадает);
-- сайт слушает только `127.0.0.1` — снаружи недоступен;
-- хранятся последние `KEEP_DIGESTS` сводок.
+- all keys and logins live only in `.env` (not tracked by git);
+- the SQLite database, the Telegram session and images are in `data/` (not tracked by git);
+- the site listens on `127.0.0.1` only, so it isn't reachable from outside;
+- the last `KEEP_DIGESTS` digests are kept.
 
 ## LM Studio
 
-- Docker Desktop (macOS/Windows): адрес по умолчанию `http://host.docker.internal:1234/v1` работает сразу.
-- Linux: в LM Studio включите **Serve on Local Network**, иначе контейнер не достучится до сервера.
-- `LLM_CONCURRENCY` — сколько новостей проверять параллельно (поставьте равным «Parallel» в LM Studio).
-- Без правил фильтрации нейросеть не вызывается — показываются все новости.
+- Docker Desktop (macOS/Windows): the default address `http://host.docker.internal:1234/v1` works out of the box.
+- Linux: enable **Serve on Local Network** in LM Studio, otherwise the container can't reach the server.
+- `LLM_CONCURRENCY`: how many posts to check in parallel (set it equal to “Parallel” in LM Studio).
+- Without filter rules the AI isn't called at all, and every post is shown.
 
-## Стек
+## Stack
 
 Python 3.12 · FastAPI · Telethon · SQLite · vanilla JS · Lucide icons.
-API-документация: http://localhost:8765/docs
+API docs: http://localhost:8765/docs

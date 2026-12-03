@@ -10,6 +10,7 @@ from app import db
 from app.config import settings
 from app.db import Decision, DigestStatus, RuleKind, RuleState
 from app.digest import DigestRunner
+from app.i18n import t
 from app.llm import LLMError
 from app.rules import VerdictError, parse_verdict
 from app.telegram import Post
@@ -102,5 +103,5 @@ def test_llm_failure_shows_item_and_logs(answer, caplog):
         item = _run(answer)
     assert item["decision"] == Decision.SHOW
     assert item["errors"] == 1
-    assert "Ошибка нейросети" in item["reason"]
+    assert item["reason"].startswith(t("digest.llm_error", error=""))
     assert any("shown unfiltered" in r.message for r in caplog.records)

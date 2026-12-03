@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -18,8 +18,8 @@
     <span>Morning News</span>
   </div>
   <nav class="tabs">
-    <button class="tab active" data-view="feed"><i data-lucide="newspaper"></i><span>Лента</span></button>
-    <button class="tab" data-view="settings"><i data-lucide="settings"></i><span>Настройки</span></button>
+    <button class="tab active" data-view="feed"><i data-lucide="newspaper"></i><span data-i18n="nav.feed"></span></button>
+    <button class="tab" data-view="settings"><i data-lucide="settings"></i><span data-i18n="nav.settings"></span></button>
   </nav>
   <div class="status-pills">
     <span class="pill" id="pill-tg" title="Telegram"><i data-lucide="send"></i><span class="dot"></span></span>
@@ -33,37 +33,37 @@
   <section class="view" id="view-feed">
     <div class="card hero">
       <div class="hero-text">
-        <h1><i data-lucide="sunrise"></i> Утренняя сводка</h1>
+        <h1><i data-lucide="sunrise"></i> <span data-i18n="hero.title"></span></h1>
         <p class="muted" id="period-hint"></p>
       </div>
       <div class="hero-actions">
-        <button class="btn ghost" id="btn-reset" title="Удалить собранные новости и собрать их заново"><i data-lucide="rotate-ccw"></i><span>Сбросить новости</span></button>
-        <button class="btn primary" id="btn-build"><i data-lucide="sparkles"></i><span>Получить новости</span></button>
+        <button class="btn ghost" id="btn-reset" data-i18n-title="hero.reset_title"><i data-lucide="rotate-ccw"></i><span data-i18n="hero.reset"></span></button>
+        <button class="btn primary" id="btn-build"><i data-lucide="sparkles"></i><span data-i18n="hero.build"></span></button>
       </div>
     </div>
 
     <div class="card progress-card hidden" id="progress-card">
       <div class="progress-head">
-        <div class="progress-title"><i data-lucide="loader-circle" class="spin"></i><span id="progress-phase">Сбор новостей…</span></div>
-        <button class="btn ghost danger" id="btn-cancel"><i data-lucide="square"></i><span>Остановить</span></button>
+        <div class="progress-title"><i data-lucide="loader-circle" class="spin"></i><span id="progress-phase" data-i18n="progress.collecting_init"></span></div>
+        <button class="btn ghost danger" id="btn-cancel"><i data-lucide="square"></i><span data-i18n="progress.stop"></span></button>
       </div>
       <div class="bar"><div class="bar-fill" id="bar-fill"></div></div>
       <div class="bar-caption"><span id="bar-caption"></span><span id="bar-percent"></span></div>
       <div class="stats">
-        <div class="stat"><i data-lucide="inbox"></i><div><b id="st-total">0</b><span>собрано</span></div></div>
-        <div class="stat"><i data-lucide="list-checks"></i><div><b id="st-processed">0</b><span>обработано</span></div></div>
-        <div class="stat"><i data-lucide="eye"></i><div><b id="st-shown">0</b><span>показано</span></div></div>
-        <div class="stat"><i data-lucide="eye-off"></i><div><b id="st-hidden">0</b><span>скрыто</span></div></div>
-        <div class="stat"><i data-lucide="timer"></i><div><b id="st-elapsed">0:00</b><span>прошло</span></div></div>
-        <div class="stat"><i data-lucide="hourglass"></i><div><b id="st-eta">—</b><span>осталось</span></div></div>
-        <div class="stat"><i data-lucide="clock"></i><div><b id="st-estimate">—</b><span>всего займёт</span></div></div>
+        <div class="stat"><i data-lucide="inbox"></i><div><b id="st-total">0</b><span data-i18n="stat.collected"></span></div></div>
+        <div class="stat"><i data-lucide="list-checks"></i><div><b id="st-processed">0</b><span data-i18n="stat.processed"></span></div></div>
+        <div class="stat"><i data-lucide="eye"></i><div><b id="st-shown">0</b><span data-i18n="stat.shown"></span></div></div>
+        <div class="stat"><i data-lucide="eye-off"></i><div><b id="st-hidden">0</b><span data-i18n="stat.hidden"></span></div></div>
+        <div class="stat"><i data-lucide="timer"></i><div><b id="st-elapsed">0:00</b><span data-i18n="stat.elapsed"></span></div></div>
+        <div class="stat"><i data-lucide="hourglass"></i><div><b id="st-eta">—</b><span data-i18n="stat.eta"></span></div></div>
+        <div class="stat"><i data-lucide="clock"></i><div><b id="st-estimate">—</b><span data-i18n="stat.estimate"></span></div></div>
       </div>
     </div>
 
     <div class="digest-bar hidden" id="digest-bar">
       <div class="digest-meta" id="digest-meta"></div>
       <div class="digest-controls">
-        <label class="select-wrap" title="История сводок">
+        <label class="select-wrap" data-i18n-title="history.title">
           <i data-lucide="history"></i>
           <select id="history-select"></select>
         </label>
@@ -78,49 +78,49 @@
     <div class="settings-layout">
       <aside class="side-nav">
         <button class="side-tab active" data-panel="telegram"><i data-lucide="send"></i><span>Telegram</span></button>
-        <button class="side-tab" data-panel="channels"><i data-lucide="radio-tower"></i><span>Каналы</span></button>
-        <button class="side-tab" data-panel="prefs"><i data-lucide="filter"></i><span>Мои правила</span></button>
-        <button class="side-tab" data-panel="llm"><i data-lucide="cpu"></i><span>Нейросеть</span></button>
+        <button class="side-tab" data-panel="channels"><i data-lucide="radio-tower"></i><span data-i18n="side.channels"></span></button>
+        <button class="side-tab" data-panel="prefs"><i data-lucide="filter"></i><span data-i18n="side.prefs"></span></button>
+        <button class="side-tab" data-panel="llm"><i data-lucide="cpu"></i><span data-i18n="side.llm"></span></button>
+        <button class="side-tab" data-panel="interface"><i data-lucide="languages"></i><span data-i18n="side.interface"></span></button>
       </aside>
 
       <div class="panels">
         <!-- Telegram -->
         <div class="card panel" id="panel-telegram">
-          <h2><i data-lucide="send"></i> Подключение Telegram</h2>
+          <h2><i data-lucide="send"></i> <span data-i18n="tg.title"></span></h2>
           <div id="tg-body"></div>
         </div>
 
         <!-- Channels -->
         <div class="card panel hidden" id="panel-channels">
-          <h2><i data-lucide="radio-tower"></i> Каналы-источники</h2>
-          <p class="muted">Укажите @username, ссылку t.me или выберите из своих подписок.</p>
+          <h2><i data-lucide="radio-tower"></i> <span data-i18n="channels.title"></span></h2>
+          <p class="muted" data-i18n="channels.hint"></p>
           <form class="row" id="channel-form">
-            <div class="input-icon"><i data-lucide="at-sign"></i><input id="channel-input" placeholder="@channel или https://t.me/channel" autocomplete="off"></div>
-            <button class="btn primary" type="submit"><i data-lucide="plus"></i><span>Добавить</span></button>
-            <button class="btn" type="button" id="btn-dialogs"><i data-lucide="list-plus"></i><span>Из моих подписок</span></button>
+            <div class="input-icon"><i data-lucide="at-sign"></i><input id="channel-input" data-i18n-placeholder="channels.placeholder" autocomplete="off"></div>
+            <button class="btn primary" type="submit"><i data-lucide="plus"></i><span data-i18n="common.add"></span></button>
+            <button class="btn" type="button" id="btn-dialogs"><i data-lucide="list-plus"></i><span data-i18n="channels.from_subs"></span></button>
           </form>
           <div id="channels-list" class="list"></div>
         </div>
 
         <!-- Preferences -->
         <div class="card panel hidden" id="panel-prefs">
-          <h2><i data-lucide="filter"></i> Мои правила</h2>
-          <p class="muted">Опишите своими словами, что вы <b>не хотите</b> видеть. Нейросеть превратит это в правило фильтра.
-            Можно указывать исключения — например: <i>«не показывай отключения воды, если это не мой район Оболонь или улица Героев Днепра»</i>.</p>
+          <h2><i data-lucide="filter"></i> <span data-i18n="prefs.title"></span></h2>
+          <p class="muted" data-i18n-html="prefs.hint"></p>
           <form id="filter-form">
-            <textarea id="filter-input" rows="3" placeholder="Например: не хочу видеть рекламу, розыгрыши и гороскопы"></textarea>
+            <textarea id="filter-input" rows="3" data-i18n-placeholder="prefs.placeholder"></textarea>
             <div class="row end">
-              <button class="btn primary" type="submit" id="btn-filter"><i data-lucide="wand-sparkles"></i><span>Добавить</span></button>
+              <button class="btn primary" type="submit" id="btn-filter"><i data-lucide="wand-sparkles"></i><span data-i18n="common.add"></span></button>
             </div>
           </form>
           <div id="filters-list" class="list"></div>
 
           <form class="profile-box" id="profile-form">
-            <h3><i data-lucide="user-round"></i> Обо мне</h3>
-            <p class="muted">Адрес, район, город, работа. Новости, которые касаются вас лично, правила не скрывают никогда.</p>
-            <textarea id="profile-input" rows="2" placeholder="Например: живу в Киеве на Оболони, ул. Героев Днепра; работаю в IT-компании на Подоле"></textarea>
+            <h3><i data-lucide="user-round"></i> <span data-i18n="profile.title"></span></h3>
+            <p class="muted" data-i18n="profile.hint"></p>
+            <textarea id="profile-input" rows="2" data-i18n-placeholder="profile.placeholder"></textarea>
             <div class="row end">
-              <button class="btn" type="submit" id="btn-profile"><i data-lucide="save"></i><span>Сохранить</span></button>
+              <button class="btn" type="submit" id="btn-profile"><i data-lucide="save"></i><span data-i18n="common.save"></span></button>
             </div>
           </form>
         </div>
@@ -130,6 +130,16 @@
           <h2><i data-lucide="cpu"></i> LM Studio</h2>
           <div id="llm-body"></div>
         </div>
+
+        <!-- Interface -->
+        <div class="card panel hidden" id="panel-interface">
+          <h2><i data-lucide="languages"></i> <span data-i18n="iface.title"></span></h2>
+          <div class="field">
+            <label for="lang-select" data-i18n="iface.language"></label>
+            <label class="select-wrap"><i data-lucide="globe"></i><select id="lang-select"></select></label>
+            <p class="muted" data-i18n="iface.language_hint"></p>
+          </div>
+        </div>
       </div>
     </div>
   </section>
@@ -138,26 +148,26 @@
 <div class="modal hidden" id="modal">
   <div class="modal-box card">
     <div class="modal-head">
-      <h3><i data-lucide="list-plus"></i> Мои подписки</h3>
+      <h3><i data-lucide="list-plus"></i> <span data-i18n="dialogs.title"></span></h3>
       <button class="icon-btn" data-close><i data-lucide="x"></i></button>
     </div>
-    <div class="input-icon"><i data-lucide="search"></i><input id="dialogs-search" placeholder="Поиск…" autocomplete="off"></div>
+    <div class="input-icon"><i data-lucide="search"></i><input id="dialogs-search" data-i18n-placeholder="common.search" autocomplete="off"></div>
     <div id="dialogs-list" class="list scroll"></div>
   </div>
 </div>
 
 <div class="menu hidden" id="dislike-menu" role="menu">
-  <button role="menuitem" data-kind="topic"><i data-lucide="tag"></i>Эту тему</button>
-  <button role="menuitem" data-kind="source"><i data-lucide="radio-tower"></i>Этот источник</button>
-  <button role="menuitem" data-kind="type"><i data-lucide="shapes"></i>Такой тип новостей</button>
+  <button role="menuitem" data-kind="topic"><i data-lucide="tag"></i><span data-i18n="dislike.topic"></span></button>
+  <button role="menuitem" data-kind="source"><i data-lucide="radio-tower"></i><span data-i18n="dislike.source"></span></button>
+  <button role="menuitem" data-kind="type"><i data-lucide="shapes"></i><span data-i18n="dislike.type"></span></button>
   <div class="menu-sep"></div>
-  <button role="menuitem" data-kind=""><i data-lucide="x"></i>Отмена</button>
+  <button role="menuitem" data-kind=""><i data-lucide="x"></i><span data-i18n="common.cancel"></span></button>
 </div>
 
 <div class="modal hidden" id="rule-modal">
   <div class="modal-box card">
     <div class="modal-head">
-      <h3><i data-lucide="eye-off"></i> Не показывать похожее</h3>
+      <h3><i data-lucide="eye-off"></i> <span data-i18n="dislike.title"></span></h3>
       <button class="icon-btn" data-close><i data-lucide="x"></i></button>
     </div>
     <div id="rule-body"></div>
@@ -167,6 +177,7 @@
 <div class="lightbox hidden" id="lightbox"><img alt=""></div>
 <div id="toasts"></div>
 
+<script src="/static/i18n.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

@@ -39,23 +39,23 @@ def parse_verdict(raw: str) -> Verdict:
     """
     match = JSON_RE.search(raw or "")
     if not match:
-        raise VerdictError(f"нет JSON в ответе: {(raw or '')[:200]}")
+        raise VerdictError(f"no JSON in the answer: {(raw or '')[:200]}")
     try:
         data = json.loads(match.group(0))
     except ValueError as e:
-        raise VerdictError(f"некорректный JSON: {match.group(0)[:200]}") from e
+        raise VerdictError(f"invalid JSON: {match.group(0)[:200]}") from e
     if not isinstance(data, dict):
-        raise VerdictError("ответ не является объектом")
+        raise VerdictError("the answer is not an object")
 
     ids = data.get("matched_rule_ids")
     if not isinstance(ids, list) or not all(_is_int(i) for i in ids):
-        raise VerdictError(f"matched_rule_ids некорректен: {ids!r}")
+        raise VerdictError(f"invalid matched_rule_ids: {ids!r}")
 
     relevance = data.get("personal_relevance")
     if isinstance(relevance, float) and relevance.is_integer():
         relevance = int(relevance)
     if not _is_int(relevance):
-        raise VerdictError(f"personal_relevance некорректен: {relevance!r}")
+        raise VerdictError(f"invalid personal_relevance: {relevance!r}")
     relevance = max(RELEVANCE_MIN, min(RELEVANCE_MAX, relevance))
 
     return Verdict(

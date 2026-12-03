@@ -8,35 +8,109 @@ import httpx
 from . import db
 from .config import settings
 from .db import RuleKind, SettingKey
+from .i18n import Lang, get_lang, t
 from .rules import RELEVANCE_MAX, RELEVANCE_MIN, Verdict, VerdictError, parse_verdict
 
 log = logging.getLogger("morning-news.llm")
 
 THINK_RE = re.compile(r"<think>.*?(?:</think>|$)", re.S)
 
-PREFERENCE_SYSTEM = (
-    "Ты помогаешь настроить фильтр новостной ленты из Telegram-каналов. "
-    "Пользователь своими словами описывает, какие новости или темы он НЕ хочет видеть "
-    "(или хочет видеть только при определённых условиях). "
-    "Сформулируй из этого ОДНО краткое и точное правило фильтрации на русском языке: "
-    "одно предложение до 35 слов, начинающееся со слова «Скрывать». "
-    "Обязательно сохрани все условия и исключения дословно по смыслу: места, районы, улицы, "
-    "имена, компании, случаи, когда новость всё-таки нужно показать (формулируй их через «кроме»). "
-    "Ничего не добавляй от себя. Ответь только текстом правила, без кавычек и пояснений."
-)
+PROMPTS: dict[str, dict] = {
+    Lang.RU: {
+        "preference": (
+            "Ты помогаешь настроить фильтр новостной ленты из Telegram-каналов. "
+            "Пользователь своими словами описывает, какие новости или темы он НЕ хочет видеть "
+            "(или хочет видеть только при определённых условиях). "
+            "Сформулируй из этого ОДНО краткое и точное правило фильтрации на русском языке: "
+            "одно предложение до 35 слов, начинающееся со слова «Скрывать». "
+            "Обязательно сохрани все условия и исключения дословно по смыслу: места, районы, улицы, "
+            "имена, компании, случаи, когда новость всё-таки нужно показать (формулируй их через «кроме»). "
+            "Ничего не добавляй от себя. Ответь только текстом правила, без кавычек и пояснений."
+        ),
+        "decision": (
+            "Ты — фильтр персональной новостной ленты. Тебе дают правила пользователя о том, какие новости "
+            "скрывать (у каждого правила номер в квадратных скобках; правила могут содержать исключения — "
+            "когда новость нужно показать), сведения о пользователе (если есть) и одну новость из Telegram-канала.\n"
+            "1. matched_rule_ids — номера правил, под которые новость явно подпадает с учётом их исключений. "
+            "Если не подпадает ни под одно или сомневаешься — пустой список.\n"
+            "2. personal_relevance — от 0 до 10: насколько новость касается пользователя лично "
+            "(его адреса, района, улицы, города, работы, компании, близких — по сведениям о пользователе). "
+            "0 — не касается или сведений нет, 10 — напрямую касается его (например, отключение воды на его улице).\n"
+            "Ответь строго JSON: {\"matched_rule_ids\": [номера], \"personal_relevance\": число 0-10, "
+            "\"reason\": \"краткое объяснение на русском, до 15 слов\"}."
+        ),
+        "suggest": (
+            "Ты помогаешь настроить фильтр новостной ленты из Telegram-каналов. Пользователь нажал "
+            "«Не показывать похожее» на новости и уточнил, что именно ему не интересно. "
+            "Сформулируй ОДНО короткое правило на русском, которое начинается с «Не показывать:» "
+            "и занимает не больше 20 слов. Обобщи до категории, а не до конкретного события "
+            "(в скобках можно привести 2–3 примера), например: "
+            "«Не показывать: происшествия (пожары, ДТП) вне моего района». "
+            "Если в сведениях о пользователе есть его район, город или работа и тема может касаться его лично, "
+            "добавь исключение («кроме …» / «вне моего района»). Ответь только текстом правила, без кавычек."
+        ),
+        "hints": {
+            RuleKind.TOPIC: "Скрывать эту ТЕМУ (о чём новость), из любых каналов.",
+            RuleKind.SOURCE: "Скрывать новости ЭТОГО ИСТОЧНИКА — канала «{channel}»; назови канал в правиле.",
+            RuleKind.TYPE: "Скрывать такой ТИП/ФОРМАТ новостей (реклама, розыгрыш, опрос, анонс, подборка, "
+                           "гороскоп, поздравление и т.п.), независимо от темы.",
+        },
+        "what_to_hide": "ЧТО СКРЫВАТЬ",
+        "rules": "ПРАВИЛА",
+        "about_user": "О ПОЛЬЗОВАТЕЛЕ",
+        "post": "НОВОСТЬ (канал «{channel}»)",
+        "no_text": "(без текста)",
+    },
+    Lang.EN: {
+        "preference": (
+            "You help set up a filter for a news feed built from Telegram channels. "
+            "The user describes in their own words which news or topics they do NOT want to see "
+            "(or want to see only under certain conditions). "
+            "Turn it into ONE short and precise filtering rule in English: "
+            "a single sentence of up to 35 words starting with the word “Hide”. "
+            "Keep every condition and exception exactly in meaning: places, districts, streets, "
+            "names, companies, cases when the news must still be shown (phrase them with “except”). "
+            "Don't add anything of your own. Reply with the rule text only, without quotes or explanations."
+        ),
+        "decision": (
+            "You are a filter for a personal news feed. You are given the user's rules about which news "
+            "to hide (each rule has a number in square brackets; rules may contain exceptions — "
+            "when the news must be shown), information about the user (if any) and one post from a Telegram channel.\n"
+            "1. matched_rule_ids — numbers of the rules the post clearly falls under, taking their exceptions "
+            "into account. If it falls under none or you are unsure — an empty list.\n"
+            "2. personal_relevance — from 0 to 10: how much the post concerns the user personally "
+            "(their address, district, street, city, work, company, family — according to the information "
+            "about the user). 0 — doesn't concern them or there is no information, 10 — concerns them directly "
+            "(e.g. a water outage on their street).\n"
+            "Reply strictly with JSON: {\"matched_rule_ids\": [numbers], \"personal_relevance\": number 0-10, "
+            "\"reason\": \"short explanation in English, up to 15 words\"}."
+        ),
+        "suggest": (
+            "You help set up a filter for a news feed built from Telegram channels. The user pressed "
+            "“Don't show similar” on a post and specified what exactly they are not interested in. "
+            "Write ONE short rule in English that starts with “Don't show:” "
+            "and is no longer than 20 words. Generalize to a category rather than a specific event "
+            "(you may give 2–3 examples in parentheses), for example: "
+            "“Don't show: incidents (fires, car crashes) outside my district”. "
+            "If the information about the user includes their district, city or work and the topic may "
+            "concern them personally, add an exception (“except …” / “outside my district”). "
+            "Reply with the rule text only, without quotes."
+        ),
+        "hints": {
+            RuleKind.TOPIC: "Hide this TOPIC (what the post is about), from any channel.",
+            RuleKind.SOURCE: "Hide news from THIS SOURCE — the channel “{channel}”; name the channel in the rule.",
+            RuleKind.TYPE: "Hide this TYPE/FORMAT of news (ads, giveaways, polls, announcements, roundups, "
+                           "horoscopes, greetings, etc.), regardless of the topic.",
+        },
+        "what_to_hide": "WHAT TO HIDE",
+        "rules": "RULES",
+        "about_user": "ABOUT THE USER",
+        "post": "POST (channel “{channel}”)",
+        "no_text": "(no text)",
+    },
+}
 
-DECISION_SYSTEM = (
-    "Ты — фильтр персональной новостной ленты. Тебе дают правила пользователя о том, какие новости "
-    "скрывать (у каждого правила номер в квадратных скобках; правила могут содержать исключения — "
-    "когда новость нужно показать), сведения о пользователе (если есть) и одну новость из Telegram-канала.\n"
-    "1. matched_rule_ids — номера правил, под которые новость явно подпадает с учётом их исключений. "
-    "Если не подпадает ни под одно или сомневаешься — пустой список.\n"
-    "2. personal_relevance — от 0 до 10: насколько новость касается пользователя лично "
-    "(его адреса, района, улицы, города, работы, компании, близких — по сведениям о пользователе). "
-    "0 — не касается или сведений нет, 10 — напрямую касается его (например, отключение воды на его улице).\n"
-    "Ответь строго JSON: {\"matched_rule_ids\": [номера], \"personal_relevance\": число 0-10, "
-    "\"reason\": \"краткое объяснение на русском, до 15 слов\"}."
-)
+QUOTES = "\"«»“”"
 
 DECISION_SCHEMA = {
     "type": "object",
@@ -49,23 +123,9 @@ DECISION_SCHEMA = {
     "additionalProperties": False,
 }
 
-SUGGEST_SYSTEM = (
-    "Ты помогаешь настроить фильтр новостной ленты из Telegram-каналов. Пользователь нажал "
-    "«Не показывать похожее» на новости и уточнил, что именно ему не интересно. "
-    "Сформулируй ОДНО короткое правило на русском, которое начинается с «Не показывать:» "
-    "и занимает не больше 20 слов. Обобщи до категории, а не до конкретного события "
-    "(в скобках можно привести 2–3 примера), например: "
-    "«Не показывать: происшествия (пожары, ДТП) вне моего района». "
-    "Если в сведениях о пользователе есть его район, город или работа и тема может касаться его лично, "
-    "добавь исключение («кроме …» / «вне моего района»). Ответь только текстом правила, без кавычек."
-)
 
-SUGGEST_HINTS = {
-    RuleKind.TOPIC: "Скрывать эту ТЕМУ (о чём новость), из любых каналов.",
-    RuleKind.SOURCE: "Скрывать новости ЭТОГО ИСТОЧНИКА — канала «{channel}»; назови канал в правиле.",
-    RuleKind.TYPE: "Скрывать такой ТИП/ФОРМАТ новостей (реклама, розыгрыш, опрос, анонс, подборка, "
-                   "гороскоп, поздравление и т.п.), независимо от темы.",
-}
+def _prompts() -> dict:
+    return PROMPTS[get_lang()]
 
 
 class LLMError(Exception):
@@ -101,7 +161,7 @@ class LLMService:
             r = await self._http.get(f"{settings.lmstudio_url}/models", headers=self._headers, timeout=10)
             r.raise_for_status()
         except httpx.HTTPError as e:
-            raise LLMError(f"LM Studio недоступна ({settings.lmstudio_url}): {e}") from e
+            raise LLMError(t("llm.unavailable_url", url=settings.lmstudio_url, error=e)) from e
         return [
             {"id": m["id"], "loaded": None, "type": None}
             for m in r.json().get("data", [])
@@ -118,7 +178,7 @@ class LLMService:
             return loaded[0]["id"]
         if models:
             return models[0]["id"]
-        raise LLMError("В LM Studio нет ни одной модели — загрузите модель")
+        raise LLMError(t("llm.no_models"))
 
     async def status(self) -> dict[str, Any]:
         result: dict[str, Any] = {
@@ -160,31 +220,32 @@ class LLMService:
                 payload.pop("response_format")
                 r = await self._http.post(url, json=payload, headers=self._headers)
         except httpx.HTTPError as e:
-            raise LLMError(f"LM Studio недоступна: {e!r}") from e
+            raise LLMError(t("llm.unavailable", error=repr(e))) from e
         if r.status_code >= 400:
-            raise LLMError(f"LM Studio вернула {r.status_code}: {r.text[:300]}")
+            raise LLMError(t("llm.http_error", status=r.status_code, body=r.text[:300]))
         try:
             content = r.json()["choices"][0]["message"].get("content") or ""
         except (KeyError, IndexError, ValueError) as e:
-            raise LLMError(f"Неожиданный ответ LM Studio: {r.text[:300]}") from e
+            raise LLMError(t("llm.bad_response", body=r.text[:300])) from e
         return _clean(content)
 
     async def summarize_preference(self, text: str) -> str:
-        rule = await self.chat(PREFERENCE_SYSTEM, text.strip(), max_tokens=settings.llm_max_tokens)
-        rule = rule.strip().strip("\"«»").strip()
+        rule = await self.chat(_prompts()["preference"], text.strip(), max_tokens=settings.llm_max_tokens)
+        rule = rule.strip().strip(QUOTES).strip()
         if not rule:
-            raise LLMError("Нейросеть вернула пустой ответ")
+            raise LLMError(t("llm.empty"))
         return rule
 
     async def suggest_rule(self, kind: str, text: str, channel_title: str, profile: str | None) -> str:
+        p = _prompts()
         user = (
-            f"ЧТО СКРЫВАТЬ: {SUGGEST_HINTS[kind].format(channel=channel_title)}\n"
+            f"{p['what_to_hide']}: {p['hints'][kind].format(channel=channel_title)}\n"
             f"{_profile_block(profile)}"
-            f"НОВОСТЬ (канал «{channel_title}»):\n\"\"\"\n{text[:settings.llm_max_post_chars] or '(без текста)'}\n\"\"\""
+            f"{_post_block(text[:settings.llm_max_post_chars] or p['no_text'], channel_title)}"
         )
-        rule = (await self.chat(SUGGEST_SYSTEM, user)).strip().strip("\"«»").strip()
+        rule = (await self.chat(p["suggest"], user)).strip().strip(QUOTES).strip()
         if not rule:
-            raise LLMError("Нейросеть вернула пустой ответ")
+            raise LLMError(t("llm.empty"))
         return rule
 
     async def decide(self, text: str, channel_title: str, rules: list[dict], profile: str | None) -> Verdict:
@@ -193,18 +254,24 @@ class LLMService:
         `rules` are rows with `id` and `rule`; the LLM refers to them by id.
         """
         rules_text = "\n".join(f"[{rule['id']}] {rule['rule']}" for rule in rules)
+        p = _prompts()
         user = (
-            f"ПРАВИЛА:\n{rules_text}\n\n"
+            f"{p['rules']}:\n{rules_text}\n\n"
             f"{_profile_block(profile)}"
-            f"НОВОСТЬ (канал «{channel_title}»):\n\"\"\"\n{text[:settings.llm_max_post_chars]}\n\"\"\""
+            f"{_post_block(text[:settings.llm_max_post_chars], channel_title)}"
         )
-        raw = await self.chat(DECISION_SYSTEM, user, DECISION_SCHEMA)
+        raw = await self.chat(p["decision"], user, DECISION_SCHEMA)
         try:
             return parse_verdict(raw)
         except VerdictError as e:
-            raise LLMError(f"Не удалось разобрать ответ нейросети: {e}") from e
+            raise LLMError(t("llm.parse_failed", error=e)) from e
 
 
 def _profile_block(profile: str | None) -> str:
     profile = (profile or "").strip()
-    return f"О ПОЛЬЗОВАТЕЛЕ:\n{profile}\n\n" if profile else ""
+    return f"{_prompts()['about_user']}:\n{profile}\n\n" if profile else ""
+
+
+def _post_block(text: str, channel_title: str) -> str:
+    title = _prompts()["post"].format(channel=channel_title)
+    return f"{title}:\n\"\"\"\n{text}\n\"\"\""

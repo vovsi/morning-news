@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -18,6 +18,7 @@ from . import db
 from .config import settings
 from .db import ChannelState, Decision, DigestStatus, ItemRestored, RuleKind, RuleState, SettingKey
 from .digest import DigestError, DigestRunner
+from .i18n import HEADER as LANG_HEADER, set_lang, t
 from .llm import LLMError, LLMService
 from .telegram import TelegramError, TelegramService
 
@@ -42,7 +43,12 @@ async def lifespan(_: FastAPI):
     db.close()
 
 
-app = FastAPI(title="Morning News", version="1.0", lifespan=lifespan)
+async def request_language(x_lang: str | None = Header(None, alias=LANG_HEADER)) -> None:
+    """UI language of the request: translates error messages and LLM-written rules."""
+    set_lang(x_lang)
+
+
+app = FastAPI(title="Morning News", version="1.0", lifespan=lifespan, dependencies=[Depends(request_language)])
 
 
 @app.exception_handler(TelegramError)
@@ -182,10 +188,10 @@ async def channels_list():
 @app.post("/api/channels", summary="Add a channel by @username, link or Telegram id")
 async def channels_add(body: ChannelIn):
     if not body.ref and not body.tg_id:
-        raise HTTPException(400, "Укажите канал")
+        raise HTTPException(400, t("api.channel_required"))
     info = await telegram.resolve(body.ref, body.tg_id)
     if db.query_one("SELECT id FROM channels WHERE tg_id = ?", (info["tg_id"],)):
-        raise HTTPException(400, f"Канал «{info['title']}» уже добавлен")
+        raise HTTPException(400, t("api.channel_exists", title=info["title"]))
     channel_id = db.execute(
         "INSERT INTO channels(tg_id, username, title, avatar, enabled, created_at) VALUES(?, ?, ?, ?, ?, ?)",
         (info["tg_id"], info["username"], info["title"], info["avatar"], ChannelState.ENABLED, db.now_iso()),
@@ -217,7 +223,7 @@ def _rule_row(row: dict | None) -> dict | None:
 def _get_rule(filter_id: int) -> dict:
     rule = _rule_row(db.query_one("SELECT * FROM filters WHERE id = ?", (filter_id,)))
     if rule is None:
-        raise HTTPException(404, "Правило не найдено")
+        raise HTTPException(404, t("api.rule_not_found"))
     return rule
 
 
@@ -230,7 +236,7 @@ async def filters_list():
 async def filters_add(body: FilterIn):
     text = body.text.strip()
     if not text:
-        raise HTTPException(400, "Опишите, что вы не хотите видеть")
+        raise HTTPException(400, t("api.preference_required"))
     rule = await llm.summarize_preference(text)
     filter_id = db.execute(
         "INSERT INTO filters(source_text, rule, created_at) VALUES(?, ?, ?)",
@@ -243,8 +249,8 @@ async def filters_add(body: FilterIn):
 async def filters_update(filter_id: int, body: FilterPatch):
     rule = body.rule.strip()
     if not rule:
-        raise HTTPException(400, "Правило не может быть пустым")
-    # The rule was reworded — previous "Зря скрыто" no longer apply to it.
+        raise HTTPException(400, t("api.rule_empty"))
+    # The rule was reworded — previous "Wrongly hidden" no longer apply to it.
     db.execute("UPDATE filters SET rule = ?, false_hides = 0 WHERE id = ?", (rule, filter_id))
     return _get_rule(filter_id)
 
@@ -262,7 +268,7 @@ async def filters_delete(filter_id: int):
     return {"ok": True}
 
 
-# ---------- "Не показывать похожее" ----------
+# ---------- "Don't show similar" ----------
 
 TAG_RE = re.compile(r"<[^>]+>")
 
@@ -274,13 +280,13 @@ def _plain_text(text_html: str | None) -> str:
 def _get_item(item_id: int) -> dict:
     item = db.query_one("SELECT * FROM digest_items WHERE id = ?", (item_id,))
     if item is None:
-        raise HTTPException(404, "Новость не найдена")
+        raise HTTPException(404, t("api.item_not_found"))
     return item
 
 
 def _check_kind(kind: str) -> None:
     if kind not in RuleKind.FROM_ITEM:
-        raise HTTPException(400, "Неизвестный вариант правила")
+        raise HTTPException(400, t("api.rule_kind_unknown"))
 
 
 def _set_item_decision(item: dict, decision: str, rule_id: int | None, reason: str | None,
@@ -313,14 +319,14 @@ async def filters_from_item(body: RuleFromItemIn):
     _check_kind(body.kind)
     text = body.text.strip()
     if not text:
-        raise HTTPException(400, "Правило не может быть пустым")
+        raise HTTPException(400, t("api.rule_empty"))
     item = _get_item(body.item_id)
     snippet = _plain_text(item["text_html"])[:160]
     filter_id = db.execute(
         "INSERT INTO filters(source_text, rule, created_at, kind, source_channel, active, hits) "
         "VALUES(?, ?, ?, ?, ?, ?, ?)",
         (
-            f"«Не показывать похожее» на новость «{item['channel_title']}»: {snippet}",
+            t("api.rule_source", channel=item["channel_title"], snippet=snippet),
             text,
             db.now_iso(),
             body.kind,
@@ -342,11 +348,11 @@ async def filters_undo(filter_id: int, body: UndoRuleIn):
     return {"ok": True}
 
 
-@app.post("/api/items/{item_id}/restore", summary="\"Зря скрыто\": return the item to the feed")
+@app.post("/api/items/{item_id}/restore", summary="\"Wrongly hidden\": return the item to the feed")
 async def items_restore(item_id: int):
     item = _get_item(item_id)
     if item["decision"] != Decision.HIDE:
-        raise HTTPException(400, "Новость не скрыта")
+        raise HTTPException(400, t("api.item_not_hidden"))
     _set_item_decision(item, Decision.SHOW, item["rule_id"], item["reason"], ItemRestored.YES)
     rule = None
     if item["rule_id"] is not None:
@@ -423,7 +429,7 @@ async def digests_list():
 async def digests_reset():
     """Next digest starts from scratch: channels, rules and Telegram session are kept."""
     if runner.running:
-        raise HTTPException(400, "Сводка формируется — дождитесь окончания или остановите её")
+        raise HTTPException(400, t("api.digest_busy"))
     db.execute("DELETE FROM digests")  # digest_items go by ON DELETE CASCADE
     db.execute("UPDATE channels SET fetched_until = NULL")
     shutil.rmtree(settings.media_dir / "digests", ignore_errors=True)
@@ -458,7 +464,7 @@ async def digests_latest():
 async def digests_get(digest_id: int):
     digest = db.query_one("SELECT * FROM digests WHERE id = ?", (digest_id,))
     if digest is None:
-        raise HTTPException(404, "Сводка не найдена")
+        raise HTTPException(404, t("api.digest_not_found"))
     return _digest_payload(digest)
 
 

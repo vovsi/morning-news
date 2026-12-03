@@ -1,0 +1,182 @@
+"""Server-side translations. The UI language comes with every API request in the X-Lang header.
+
+The language is kept in a context variable, so background tasks started from a request
+(the digest job) inherit the language of that request.
+"""
+from contextvars import ContextVar
+
+
+class Lang:
+    EN = "en"
+    RU = "ru"
+    ALL = (EN, RU)
+    DEFAULT = EN
+
+
+HEADER = "X-Lang"
+
+_current: ContextVar[str] = ContextVar("lang", default=Lang.DEFAULT)
+
+
+def set_lang(value: str | None) -> str:
+    lang = value if value in Lang.ALL else Lang.DEFAULT
+    _current.set(lang)
+    return lang
+
+
+def get_lang() -> str:
+    return _current.get()
+
+
+def t(key: str, **params) -> str:
+    texts = MESSAGES[key]
+    text = texts.get(get_lang()) or texts[Lang.DEFAULT]
+    return text.format(**params) if params else text
+
+
+MESSAGES: dict[str, dict[str, str]] = {
+    # digest
+    "digest.running": {
+        Lang.EN: "A digest is already being built",
+        Lang.RU: "Сводка уже формируется",
+    },
+    "digest.no_channels": {
+        Lang.EN: "No active channels — add them in settings",
+        Lang.RU: "Нет активных каналов — добавьте их в настройках",
+    },
+    "digest.cancelled": {
+        Lang.EN: "Cancelled by user",
+        Lang.RU: "Отменено пользователем",
+    },
+    "digest.llm_error": {
+        Lang.EN: "AI error, shown by default: {error}",
+        Lang.RU: "Ошибка нейросети, показано по умолчанию: {error}",
+    },
+    "digest.interrupted": {
+        Lang.EN: "Interrupted by an app restart",
+        Lang.RU: "Прервано перезапуском приложения",
+    },
+    # API
+    "api.channel_required": {
+        Lang.EN: "Specify a channel",
+        Lang.RU: "Укажите канал",
+    },
+    "api.channel_exists": {
+        Lang.EN: "Channel “{title}” is already added",
+        Lang.RU: "Канал «{title}» уже добавлен",
+    },
+    "api.rule_not_found": {
+        Lang.EN: "Rule not found",
+        Lang.RU: "Правило не найдено",
+    },
+    "api.preference_required": {
+        Lang.EN: "Describe what you don't want to see",
+        Lang.RU: "Опишите, что вы не хотите видеть",
+    },
+    "api.rule_empty": {
+        Lang.EN: "The rule can't be empty",
+        Lang.RU: "Правило не может быть пустым",
+    },
+    "api.item_not_found": {
+        Lang.EN: "News item not found",
+        Lang.RU: "Новость не найдена",
+    },
+    "api.rule_kind_unknown": {
+        Lang.EN: "Unknown rule option",
+        Lang.RU: "Неизвестный вариант правила",
+    },
+    "api.rule_source": {
+        Lang.EN: "“Don't show similar” on a post from “{channel}”: {snippet}",
+        Lang.RU: "«Не показывать похожее» на новость «{channel}»: {snippet}",
+    },
+    "api.item_not_hidden": {
+        Lang.EN: "The news item isn't hidden",
+        Lang.RU: "Новость не скрыта",
+    },
+    "api.digest_busy": {
+        Lang.EN: "A digest is being built — wait until it finishes or stop it",
+        Lang.RU: "Сводка формируется — дождитесь окончания или остановите её",
+    },
+    "api.digest_not_found": {
+        Lang.EN: "Digest not found",
+        Lang.RU: "Сводка не найдена",
+    },
+    # LM Studio
+    "llm.unavailable_url": {
+        Lang.EN: "LM Studio is unavailable ({url}): {error}",
+        Lang.RU: "LM Studio недоступна ({url}): {error}",
+    },
+    "llm.unavailable": {
+        Lang.EN: "LM Studio is unavailable: {error}",
+        Lang.RU: "LM Studio недоступна: {error}",
+    },
+    "llm.no_models": {
+        Lang.EN: "LM Studio has no models — load a model",
+        Lang.RU: "В LM Studio нет ни одной модели — загрузите модель",
+    },
+    "llm.http_error": {
+        Lang.EN: "LM Studio returned {status}: {body}",
+        Lang.RU: "LM Studio вернула {status}: {body}",
+    },
+    "llm.bad_response": {
+        Lang.EN: "Unexpected LM Studio response: {body}",
+        Lang.RU: "Неожиданный ответ LM Studio: {body}",
+    },
+    "llm.empty": {
+        Lang.EN: "The AI returned an empty response",
+        Lang.RU: "Нейросеть вернула пустой ответ",
+    },
+    "llm.parse_failed": {
+        Lang.EN: "Couldn't parse the AI response: {error}",
+        Lang.RU: "Не удалось разобрать ответ нейросети: {error}",
+    },
+    # Telegram
+    "tg.no_keys": {
+        Lang.EN: "TG_API_ID and TG_API_HASH are not set in .env",
+        Lang.RU: "TG_API_ID и TG_API_HASH не заданы в .env",
+    },
+    "tg.not_connected": {
+        Lang.EN: "Telegram is not connected — sign in in settings",
+        Lang.RU: "Telegram не подключён — авторизуйтесь в настройках",
+    },
+    "tg.phone_required": {
+        Lang.EN: "Enter a phone number (or TG_PHONE in .env)",
+        Lang.RU: "Укажите номер телефона (или TG_PHONE в .env)",
+    },
+    "tg.bad_phone": {
+        Lang.EN: "Invalid phone number",
+        Lang.RU: "Неверный номер телефона",
+    },
+    "tg.flood": {
+        Lang.EN: "Too many attempts, wait {seconds} s",
+        Lang.RU: "Слишком много попыток, подождите {seconds} сек.",
+    },
+    "tg.code_first": {
+        Lang.EN: "Request a code first",
+        Lang.RU: "Сначала запросите код",
+    },
+    "tg.bad_code": {
+        Lang.EN: "Invalid code",
+        Lang.RU: "Неверный код",
+    },
+    "tg.code_expired": {
+        Lang.EN: "The code has expired, request a new one",
+        Lang.RU: "Код устарел, запросите новый",
+    },
+    "tg.bad_password": {
+        Lang.EN: "Invalid two-factor authentication password",
+        Lang.RU: "Неверный пароль двухфакторной аутентификации",
+    },
+    "tg.channel_not_found": {
+        Lang.EN: "Channel not found: {error}",
+        Lang.RU: "Канал не найден: {error}",
+    },
+    "tg.not_channel": {
+        Lang.EN: "This is not a channel or a group",
+        Lang.RU: "Это не канал и не группа",
+    },
+    "tg.ref_required": {
+        Lang.EN: "Enter a @username or a channel link",
+        Lang.RU: "Укажите @username или ссылку на канал",
+    },
+}

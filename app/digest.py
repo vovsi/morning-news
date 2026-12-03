@@ -11,6 +11,7 @@ from typing import Any
 from . import db
 from .config import settings
 from .db import ChannelState, Decision, DigestStatus, RuleState, SettingKey
+from .i18n import t
 from .llm import LLMError, LLMService
 from .rules import resolve_decision
 from .telegram import Post, TelegramService
@@ -93,7 +94,7 @@ class DigestRunner:
         so cancelled or failed runs never lose news.
         """
         if self.running:
-            raise DigestError("Сводка уже формируется")
+            raise DigestError(t("digest.running"))
         await self.telegram.authorized_client()
 
         channels = db.query(
@@ -101,7 +102,7 @@ class DigestRunner:
             (ChannelState.ENABLED,),
         )
         if not channels:
-            raise DigestError("Нет активных каналов — добавьте их в настройках")
+            raise DigestError(t("digest.no_channels"))
         rules = db.query("SELECT id, rule FROM filters WHERE active = ? ORDER BY id", (RuleState.ACTIVE,))
         if rules:
             await self.llm.current_model()  # fail fast if LM Studio is down
@@ -157,7 +158,7 @@ class DigestRunner:
                     (until.isoformat(), channel["id"]),
                 )
         except asyncio.CancelledError:
-            status, error = DigestStatus.CANCELLED, "Отменено пользователем"
+            status, error = DigestStatus.CANCELLED, t("digest.cancelled")
         except Exception as e:
             log.exception("digest %s failed", digest_id)
             status, error = DigestStatus.FAILED, str(e)
@@ -209,7 +210,7 @@ class DigestRunner:
         except LLMError as e:
             log.warning("LLM failed for %s/%s, shown unfiltered: %s", post.channel["title"], post.message_id, e)
             self.state.errors += 1
-            return Decision.SHOW, f"Ошибка нейросети, показано по умолчанию: {e}", None, None
+            return Decision.SHOW, t("digest.llm_error", error=e), None, None
 
         resolution = resolve_decision(
             verdict.matched_rule_ids,
@@ -228,7 +229,7 @@ class DigestRunner:
         st = self.state
         decision, reason, rule_id, relevance = await self._evaluate(post, rules, profile)
 
-        # Media is kept for hidden items too: "Зря скрыто" brings them back intact.
+        # Media is kept for hidden items too: "Wrongly hidden" brings them back intact.
         media = await self.telegram.download_media(
             post,
             settings.media_dir / "digests" / str(digest_id),

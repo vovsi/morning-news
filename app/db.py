@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .config import settings
+from .i18n import t
 
 
 class DigestStatus:
@@ -31,7 +32,7 @@ class SettingKey:
 
 class RuleKind:
     MANUAL = "manual"   # written by the user in settings
-    TOPIC = "topic"     # "Не показывать похожее" → this topic
+    TOPIC = "topic"     # "Don't show similar" → this topic
     SOURCE = "source"   # → this channel
     TYPE = "type"       # → this type of news (ads, polls, digests…)
 
@@ -45,7 +46,7 @@ class RuleState:
 
 class ItemRestored:
     NO = 0
-    YES = 1  # user pressed "Зря скрыто"
+    YES = 1  # user pressed "Wrongly hidden"
 
 
 SCHEMA = """
@@ -108,6 +109,7 @@ _conn: sqlite3.Connection | None = None
 _lock = threading.RLock()
 
 
+
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -124,7 +126,7 @@ def connect() -> None:
     # A digest left "running" means the container was stopped mid-run.
     execute(
         "UPDATE digests SET status = ?, error = ? WHERE status = ?",
-        (DigestStatus.FAILED, "Прервано перезапуском приложения", DigestStatus.RUNNING),
+        (DigestStatus.FAILED, t("digest.interrupted"), DigestStatus.RUNNING),
     )
 
 
