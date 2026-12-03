@@ -42,6 +42,8 @@ class Post:
     text_plain: str
     text_html: str
     link: str = field(default="")
+    # Original message id ("<channel id>/<message id>"): the source post for forwards, else this post.
+    origin: str = field(default="")
 
 
 def _mask_phone(phone: str) -> str:
@@ -49,6 +51,13 @@ def _mask_phone(phone: str) -> str:
     if len(digits) < 6:
         return phone
     return f"+{digits[:3]}•••••{digits[-2:]}"
+
+
+def post_origin(channel: dict[str, Any], message: Message) -> str:
+    fwd = message.fwd_from
+    if fwd is not None and isinstance(fwd.from_id, PeerChannel) and fwd.channel_post:
+        return f"{fwd.from_id.channel_id}/{fwd.channel_post}"
+    return f"{channel['tg_id']}/{message.id}"
 
 
 def post_link(channel: dict[str, Any], message_id: int) -> str:
@@ -283,6 +292,7 @@ class TelegramService:
                 text_plain=with_text.raw_text if with_text else "",
                 text_html=with_text.text if with_text else "",
                 link=post_link(channel, first.id),
+                origin=post_origin(channel, with_text or first),
             ))
         return posts
 

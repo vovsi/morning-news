@@ -241,6 +241,7 @@ function renderFeed() {
     `<span><i data-lucide="eye"></i>${esc(t("meta.shown", { n: d.shown }))}</span>`,
     `<span><i data-lucide="eye-off"></i>${esc(t("meta.hidden", { n: d.hidden }))}</span>`,
   ];
+  if (d.duplicates) meta.push(`<span title="${esc(t("meta.duplicates_title"))}"><i data-lucide="copy-x"></i>${esc(t("meta.duplicates", { n: d.duplicates }))}</span>`);
   if (d.status !== "done") meta.push(`<span class="warn"><i data-lucide="triangle-alert"></i>${esc(statusLabel(d.status))}</span>`);
   if (d.errors) meta.push(`<span class="warn" title="${esc(d.error || "")}"><i data-lucide="circle-alert"></i>${esc(t("plural.errors", { n: d.errors }))}</span>`);
   $("#digest-meta").innerHTML = meta.join("");
@@ -316,7 +317,15 @@ function renderPost(item) {
       ${item.hidden ? hideReason(item) : isErrorReason(item.reason) ? `<div class="hide-reason"><i data-lucide="circle-alert"></i>${esc(item.reason)}</div>` : ""}
       ${mediaHtml}
       <div class="post-text">${sanitize(item.text_html)}</div>
+      ${alsoIn(item.also_in)}
     </article>`;
+}
+
+/* Channels whose copies of this news were removed as duplicates. */
+function alsoIn(copies) {
+  if (!copies?.length) return "";
+  const links = copies.map(c => `<a href="${esc(c.link)}" target="_blank" rel="noopener noreferrer">${esc(c.channel)}</a>`);
+  return `<div class="also-in"><i data-lucide="copy"></i><span>${esc(t("post.also_in"))} ${links.join(", ")}</span></div>`;
 }
 
 function emptyState() {
@@ -522,10 +531,15 @@ function renderProgress(p) {
     $("#bar-caption").textContent = p.current_channel ? t("progress.reading", { channel: p.current_channel }) : "";
     percent = p.channels_total ? (p.channels_done / p.channels_total) * 100 : 0;
     fill.classList.toggle("indeterminate", p.channels_done === 0);
+  } else if (p.phase === "dedup") {
+    $("#progress-phase").textContent = t("progress.dedup");
+    $("#bar-caption").textContent = "";
+    fill.classList.add("indeterminate");
   } else {
+    const unique = p.total - p.duplicates;
     $("#progress-phase").textContent = t(p.llm_used ? "progress.filtering" : "progress.loading");
-    $("#bar-caption").textContent = t("progress.of", { n: p.processed, total: p.total });
-    percent = p.total ? (p.processed / p.total) * 100 : 100;
+    $("#bar-caption").textContent = t("progress.of", { n: p.processed, total: unique });
+    percent = unique ? (p.processed / unique) * 100 : 100;
     fill.classList.remove("indeterminate");
   }
   fill.style.width = `${percent}%`;
@@ -534,6 +548,7 @@ function renderProgress(p) {
   $("#st-processed").textContent = p.processed;
   $("#st-shown").textContent = p.shown;
   $("#st-hidden").textContent = p.hidden;
+  $("#st-duplicates").textContent = p.duplicates;
   $("#st-elapsed").textContent = fmtDuration(p.elapsed);
   $("#st-eta").textContent = fmtDuration(p.eta);
   $("#st-estimate").textContent = fmtDuration(p.estimated_total);

@@ -4,6 +4,7 @@ A local morning digest of Telegram channels, filtered by a local AI model (LM St
 Runs in Docker on macOS, Windows and Linux. The UI is available in English and Russian.
 
 - collects posts from the last successful fetch up to now, so no news is lost however often you press the button (the first time and for new channels it starts at 00:00 yesterday; a cancelled or failed digest doesn't move the mark);
+- duplicates are removed: the same news reposted by several channels (reworded, translated between Ukrainian and Russian, with other emojis and signatures, or forwarded) is shown once — the fullest version, with “Also in: …” links to the other channels;
 - the AI checks every post against your rules: show or hide;
 - real-time progress: collected / processed / shown / hidden, elapsed / remaining / total;
 - the feed goes from oldest to newest: images, text, channel, time, link to the post;
@@ -71,6 +72,18 @@ Hidden posts are not deleted: at the bottom of the feed there's a collapsed **Hi
 and a **Wrongly hidden** button, which brings the post back and increments the rule's error counter. After
 `RULE_FALSE_HIDES_WARN` (2) such cases the app suggests editing or disabling the rule. **Settings → My rules** shows
 statistics (hidden / wrongly hidden) and “Disable / Delete” buttons; editing the text resets the “wrongly hidden” counter.
+
+How duplicates are found (`app/dedup.py`), before the rules are applied:
+
+1. Forwards of the same original message are duplicates.
+2. Texts are normalized: links, mentions, emojis and punctuation are dropped, Ukrainian/Russian letters are folded,
+   words are cut to short stems, and each channel's recurring signature/footer words are ignored.
+3. Posts from different channels are duplicates when most of the shorter one is found in the longer one
+   (word pairs or words). A much longer post (a roundup) is never a duplicate of a short one.
+4. Borderline pairs posted within 12 hours that share names, numbers and key words (rewritten or translated news)
+   are confirmed by the AI. If LM Studio is unavailable, they are kept as separate posts.
+
+Posts of one channel are never merged unless their text is identical.
 
 **Reset news** (next to “Get news”) deletes all collected digests and images and resets the channel marks,
 so the next digest is collected again since yesterday. Channels, rules and the Telegram login are kept.

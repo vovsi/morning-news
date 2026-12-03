@@ -211,6 +211,8 @@ textarea { resize: vertical; }
 }
 .media-badge svg.lucide { width: 14px; height: 14px; }
 .post-text { padding: 14px 18px 18px; white-space: pre-wrap; word-wrap: break-word; }
+.also-in { display: flex; align-items: flex-start; gap: 6px; margin: -6px 18px 14px; font-size: 13px; color: var(--muted); }
+.also-in svg.lucide { width: 14px; height: 14px; margin-top: 3px; }
 .post-text:empty { display: none; }
 .post-text blockquote { margin: 6px 0; padding: 4px 12px; border-left: 3px solid var(--accent); background: var(--surface-2); border-radius: 0 8px 8px 0; }
 .post-text code, .post-text pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; background: var(--surface-2); border-radius: 6px; padding: 1px 5px; }

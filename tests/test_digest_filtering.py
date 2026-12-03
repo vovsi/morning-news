@@ -2,7 +2,7 @@
 import asyncio
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -105,3 +105,61 @@ def test_llm_failure_shows_item_and_logs(answer, caplog):
     assert item["errors"] == 1
     assert item["reason"].startswith(t("digest.llm_error", error=""))
     assert any("shown unfiltered" in r.message for r in caplog.records)
+
+
+class DedupLLM:
+    """Says every borderline pair is the same news, or fails like an unavailable LM Studio."""
+
+    def __init__(self, fail: bool = False):
+        self.fail = fail
+        self.calls = 0
+
+    async def same_news(self, first, first_channel, second, second_channel):
+        self.calls += 1
+        if self.fail:
+            raise LLMError("LM Studio is unavailable")
+        return True
+
+
+OTHER = {"id": 2, "tg_id": 200, "title": "Другой канал", "username": "other"}
+
+
+def _posts() -> list[Post]:
+    now = datetime.now(timezone.utc)
+    texts = [
+        (CHANNEL, "Беларусь готова осуществлять транзит украинского зерна через свою территорию, - МИД Варанков."),
+        (OTHER, "Білорусь готова здійснювати транзит українського зерна через свою територію, – МЗС Варанков. Reuters"),
+        (OTHER, "У Києві та області запровадили екстрені відключення електроенергії, - Укренерго."),
+    ]
+    return [
+        Post(channel=ch, messages=[], posted_at=now + timedelta(minutes=i), message_id=i + 1,
+             text_plain=text, text_html=text, link=f"https://t.me/{ch['username']}/{i + 1}", origin=f"{ch['tg_id']}/{i + 1}")
+        for i, (ch, text) in enumerate(texts)
+    ]
+
+
+def test_dedup_keeps_earliest_post_and_remembers_copies():
+    llm = DedupLLM()
+    runner = DigestRunner(FakeTelegram(), llm)
+    unique = asyncio.run(runner._dedup(_posts()))
+    # The fuller Ukrainian version is kept, the shorter copy goes to "also in".
+    assert [(post.message_id, [c.message_id for c in copies]) for post, copies in unique] == [(2, [1]), (3, [])]
+    assert runner.state.duplicates == 1
+    assert llm.calls == 1
+
+    digest_id = _digest()
+    post, copies = unique[0]
+    asyncio.run(runner._process(digest_id, post, [], None, copies))
+    item = db.query_one("SELECT * FROM digest_items WHERE digest_id = ?", (digest_id,))
+    assert json.loads(item["also_in"]) == [
+        {"channel": "Город", "username": "city", "link": "https://t.me/city/1"},
+    ]
+
+
+def test_dedup_without_llm_keeps_borderline_posts():
+    llm = DedupLLM(fail=True)
+    runner = DigestRunner(FakeTelegram(), llm)
+    unique = asyncio.run(runner._dedup(_posts()))
+    assert len(unique) == 3
+    assert runner.state.duplicates == 0
+    assert llm.calls == 1  # gives up after the first failure

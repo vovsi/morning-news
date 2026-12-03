@@ -10,6 +10,7 @@ from typing import Any
 
 from . import db
 from .config import settings
+from . import dedup
 from .db import ChannelState, Decision, DigestStatus, RuleState, SettingKey
 from .i18n import t
 from .llm import LLMError, LLMService
@@ -26,6 +27,7 @@ class DigestError(Exception):
 class Phase:
     IDLE = "idle"
     COLLECTING = "collecting"
+    DEDUP = "dedup"
     FILTERING = "filtering"
     DONE = "done"
 
@@ -39,7 +41,8 @@ class Progress:
     channels_total: int = 0
     channels_done: int = 0
     current_channel: str = ""
-    total: int = 0
+    total: int = 0          # collected, duplicates included
+    duplicates: int = 0     # removed as copies of another channel's post
     processed: int = 0
     shown: int = 0
     hidden: int = 0
@@ -60,12 +63,20 @@ class Progress:
         eta = None
         if self.phase == Phase.FILTERING and self.processed and self.total:
             per_item = (now - self.filter_started_at) / self.processed
-            eta = round(per_item * (self.total - self.processed), 1)
+            eta = round(per_item * (self.total - self.duplicates - self.processed), 1)
         data["eta"] = eta
         data["estimated_total"] = round(data["elapsed"] + eta, 1) if eta is not None else None
         for key in ("started_at", "filter_started_at", "finished_at"):
             data.pop(key)
         return data
+
+
+def _also_in(copies: list[Post]) -> list[dict[str, str | None]]:
+    """Other channels that posted the same news (removed duplicates), for the item card."""
+    return [
+        {"channel": c.channel["title"], "username": c.channel.get("username"), "link": c.link}
+        for c in copies
+    ]
 
 
 def default_since() -> datetime:
@@ -142,16 +153,18 @@ class DigestRunner:
         fetched: list[dict] = []
         try:
             posts, fetched = await self._collect(channels, until)
+            st.phase = Phase.DEDUP
+            unique = await self._dedup(posts)
             st.phase = Phase.FILTERING
             st.filter_started_at = time.monotonic()
             semaphore = asyncio.Semaphore(settings.llm_concurrency if rules else 4)
             profile = db.get_setting(SettingKey.PROFILE)
 
-            async def worker(post: Post) -> None:
+            async def worker(post: Post, copies: list[Post]) -> None:
                 async with semaphore:
-                    await self._process(digest_id, post, rules, profile)
+                    await self._process(digest_id, post, rules, profile, copies)
 
-            await asyncio.gather(*(worker(p) for p in posts))
+            await asyncio.gather(*(worker(post, copies) for post, copies in unique))
             for channel in fetched:
                 db.execute(
                     "UPDATE channels SET fetched_until = ? WHERE id = ?",
@@ -172,8 +185,8 @@ class DigestRunner:
                 error = "; ".join(st.channel_errors)
             db.execute(
                 "UPDATE digests SET status = ?, finished_at = ?, total = ?, shown = ?, hidden = ?, "
-                "errors = ?, error = ? WHERE id = ?",
-                (status, db.now_iso(), st.total, st.shown, st.hidden, st.errors, error, digest_id),
+                "duplicates = ?, errors = ?, error = ? WHERE id = ?",
+                (status, db.now_iso(), st.total, st.shown, st.hidden, st.duplicates, st.errors, error, digest_id),
             )
             self._cleanup_old()
 
@@ -195,6 +208,44 @@ class DigestRunner:
         st.current_channel = ""
         posts.sort(key=lambda p: p.posted_at)
         return posts, fetched
+
+    async def _dedup(self, posts: list[Post]) -> list[tuple[Post, list[Post]]]:
+        """Drop copies of the same news from other channels; the earliest post is kept.
+
+        Sure copies are found by text overlap; borderline ones (rewritten, translated) are
+        confirmed by the LLM. If the LLM fails, borderline posts are simply kept.
+        """
+        by_channel: dict[int, list[str]] = {}
+        for post in posts:
+            by_channel.setdefault(post.channel["id"], []).append(post.text_plain)
+        ignore = {channel_id: dedup.boilerplate(texts) for channel_id, texts in by_channel.items()}
+        prints = [
+            dedup.fingerprint(
+                post.text_plain, str(post.channel["id"]), post.origin, post.posted_at, ignore[post.channel["id"]],
+            )
+            for post in posts
+        ]
+        llm_ok = True
+
+        async def confirm(kept: int, candidate: int) -> bool:
+            nonlocal llm_ok
+            if not llm_ok:
+                return False
+            first, second = posts[kept], posts[candidate]
+            try:
+                return await self.llm.same_news(
+                    first.text_plain, first.channel["title"], second.text_plain, second.channel["title"],
+                )
+            except LLMError as e:
+                log.warning("duplicate check skipped, LLM failed: %s", e)
+                llm_ok = False
+                return False
+
+        groups = await dedup.group_duplicates(prints, confirm)
+        self.state.duplicates = sum(len(copies) for copies in groups.values())
+        if self.state.duplicates:
+            log.info("removed %s duplicates of %s posts", self.state.duplicates, len(posts))
+        return [(posts[kept], [posts[i] for i in copies]) for kept, copies in groups.items()]
 
     async def _evaluate(
         self, post: Post, rules: list[dict], profile: str | None,
@@ -225,7 +276,9 @@ class DigestRunner:
             db.execute("UPDATE filters SET hits = hits + 1 WHERE id = ?", (resolution.rule_id,))
         return resolution.decision, reason, resolution.rule_id, verdict.personal_relevance
 
-    async def _process(self, digest_id: int, post: Post, rules: list[dict], profile: str | None) -> None:
+    async def _process(
+        self, digest_id: int, post: Post, rules: list[dict], profile: str | None, copies: list[Post] | None = None,
+    ) -> None:
         st = self.state
         decision, reason, rule_id, relevance = await self._evaluate(post, rules, profile)
 
@@ -238,8 +291,8 @@ class DigestRunner:
 
         db.execute(
             "INSERT INTO digest_items(digest_id, channel_title, channel_username, channel_avatar, message_id, "
-            "posted_at, text_html, link, media, decision, reason, rule_id, personal_relevance) "
-            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "posted_at, text_html, link, media, decision, reason, rule_id, personal_relevance, also_in) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 digest_id,
                 post.channel["title"],
@@ -254,6 +307,7 @@ class DigestRunner:
                 reason,
                 rule_id,
                 relevance,
+                json.dumps(_also_in(copies), ensure_ascii=False) if copies else None,
             ),
         )
         st.processed += 1

@@ -148,6 +148,9 @@ def _migrate() -> None:
     _add_column("digest_items", "rule_id", "INTEGER REFERENCES filters(id) ON DELETE SET NULL")
     _add_column("digest_items", "personal_relevance", "INTEGER")
     _add_column("digest_items", "restored", f"INTEGER NOT NULL DEFAULT {ItemRestored.NO}")
+    # Duplicates removed at load: their count per digest, and where else the kept item was posted.
+    _add_column("digests", "duplicates", "INTEGER NOT NULL DEFAULT 0")
+    _add_column("digest_items", "also_in", "TEXT")
 
 
 def close() -> None:

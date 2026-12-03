@@ -447,6 +447,7 @@ def _digest_payload(digest: dict | None):
     )
     for item in items:
         item["media"] = json.loads(item["media"] or "[]")
+        item["also_in"] = json.loads(item["also_in"] or "[]")
         item["hidden"] = item["decision"] == Decision.HIDE
         item["rule_needs_review"] = (item["rule_false_hides"] or 0) >= settings.rule_false_hides_warn
     return {"digest": digest, "items": items}

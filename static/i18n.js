@@ -20,12 +20,14 @@ const I18N = {
     "progress.reading": "Reading “{channel}”…",
     "progress.filtering": "The AI is filtering news…",
     "progress.loading": "Loading news…",
+    "progress.dedup": "Removing duplicates…",
     "progress.of": "{n} of {total}",
 
     "stat.collected": "collected",
     "stat.processed": "processed",
     "stat.shown": "shown",
     "stat.hidden": "hidden",
+    "stat.duplicates": "duplicates",
     "stat.elapsed": "elapsed",
     "stat.eta": "remaining",
     "stat.estimate": "total time",
@@ -82,6 +84,8 @@ const I18N = {
     "meta.collected": "{n} collected",
     "meta.shown": "{n} shown",
     "meta.hidden": "{n} hidden",
+    "meta.duplicates": { one: "{n} duplicate removed", other: "{n} duplicates removed" },
+    "meta.duplicates_title": "The same news from other channels — listed under “Also in” on the card",
 
     "feed.empty_title": "No news",
     "feed.empty_filtered": "All news for this period was filtered out by your rules.",
@@ -95,6 +99,7 @@ const I18N = {
 
     "post.dislike": "Don't show similar",
     "post.open_tg": "Open in Telegram",
+    "post.also_in": "Also in:",
 
     "empty.tg_title": "Connect Telegram",
     "empty.tg_text": "Sign in to Telegram to collect news.",
@@ -219,12 +224,14 @@ const I18N = {
     "progress.reading": "Читаю «{channel}»…",
     "progress.filtering": "Нейросеть фильтрует новости…",
     "progress.loading": "Загрузка новостей…",
+    "progress.dedup": "Убираю дубли…",
     "progress.of": "{n} из {total}",
 
     "stat.collected": "собрано",
     "stat.processed": "обработано",
     "stat.shown": "показано",
     "stat.hidden": "скрыто",
+    "stat.duplicates": "дублей",
     "stat.elapsed": "прошло",
     "stat.eta": "осталось",
     "stat.estimate": "всего займёт",
@@ -281,6 +288,8 @@ const I18N = {
     "meta.collected": "{n} собрано",
     "meta.shown": "{n} показано",
     "meta.hidden": "{n} скрыто",
+    "meta.duplicates": { one: "{n} дубль убран", few: "{n} дубля убрано", many: "{n} дублей убрано", other: "{n} дубля убрано" },
+    "meta.duplicates_title": "Та же новость из других каналов — они перечислены в «Также в» на карточке",
 
     "feed.empty_title": "Новостей нет",
     "feed.empty_filtered": "Все новости за период отфильтрованы вашими правилами.",
@@ -294,6 +303,7 @@ const I18N = {
 
     "post.dislike": "Не показывать похожее",
     "post.open_tg": "Открыть в Telegram",
+    "post.also_in": "Также в:",
 
     "empty.tg_title": "Подключите Telegram",
     "empty.tg_text": "Чтобы собирать новости, авторизуйтесь в Telegram.",

@@ -110,6 +110,35 @@ PROMPTS: dict[str, dict] = {
     },
 }
 
+DUPLICATE_SYSTEM = (
+    "You deduplicate a news feed collected from several Telegram channels. Channels repost the same news "
+    "in their own words, sometimes in another language (Ukrainian / Russian), with their own emojis, links "
+    "and signatures. You get two posts.\n"
+    "1. event_1, event_2 — the main event of each post in a few words: who did what, where.\n"
+    "2. same_event — true only if event_1 and event_2 are literally the same event. Two different events "
+    "with a common cause, place or topic are NOT the same (\"power outages in Kyiv\" and \"transport "
+    "stopped in Kyiv\" are different events).\n"
+    "3. new_facts — true if post 2 reports an important fact missing in post 1 (another event, casualties, "
+    "a new decision). Wording, emojis, a source name, a link or a translation are not new facts.\n"
+    "Reply strictly with JSON: {\"event_1\": \"...\", \"event_2\": \"...\", "
+    "\"same_event\": true|false, \"new_facts\": true|false}."
+)
+
+DUPLICATE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "event_1": {"type": "string"},
+        "event_2": {"type": "string"},
+        "same_event": {"type": "boolean"},
+        "new_facts": {"type": "boolean"},
+    },
+    "required": ["event_1", "event_2", "same_event", "new_facts"],
+    "additionalProperties": False,
+}
+DUPLICATE_MAX_CHARS = 1500
+SAME_EVENT_RE = re.compile(r'"same_event"\s*:\s*(true|false)', re.I)
+NEW_FACTS_RE = re.compile(r'"new_facts"\s*:\s*(true|false)', re.I)
+
 QUOTES = "\"«»“”"
 
 DECISION_SCHEMA = {
@@ -247,6 +276,18 @@ class LLMService:
         if not rule:
             raise LLMError(t("llm.empty"))
         return rule
+
+    async def same_news(self, first: str, first_channel: str, second: str, second_channel: str) -> bool:
+        """Does the second post repeat the news of the first one (possibly reworded or translated)?"""
+        user = (
+            f"POST 1 (channel “{first_channel}”):\n\"\"\"\n{first[:DUPLICATE_MAX_CHARS]}\n\"\"\"\n\n"
+            f"POST 2 (channel “{second_channel}”):\n\"\"\"\n{second[:DUPLICATE_MAX_CHARS]}\n\"\"\""
+        )
+        raw = await self.chat(DUPLICATE_SYSTEM, user, DUPLICATE_SCHEMA, max_tokens=settings.llm_max_tokens)
+        same_event, new_facts = SAME_EVENT_RE.search(raw), NEW_FACTS_RE.search(raw)
+        if not same_event or not new_facts:
+            raise LLMError(t("llm.parse_failed", error=raw[:200]))
+        return same_event.group(1).lower() == "true" and new_facts.group(1).lower() == "false"
 
     async def decide(self, text: str, channel_title: str, rules: list[dict], profile: str | None) -> Verdict:
         """Ask which rules match the item and how personally relevant it is.
