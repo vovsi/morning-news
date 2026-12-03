@@ -109,6 +109,9 @@
               <button class="btn primary" type="submit" id="btn-filter"><i data-lucide="wand-sparkles"></i><span data-i18n="common.add"></span></button>
             </div>
           </form>
+          <div class="row end hidden" id="merge-row">
+            <button class="btn" id="btn-merge" data-i18n-title="merge.button_title"><i data-lucide="combine"></i><span data-i18n="merge.button"></span></button>
+          </div>
           <div id="filters-list" class="list"></div>
 
           <form class="profile-box" id="profile-form">
@@ -166,6 +169,16 @@
       <button class="icon-btn" data-close><i data-lucide="x"></i></button>
     </div>
     <div id="rule-body"></div>
+  </div>
+</div>
+
+<div class="modal hidden" id="merge-modal">
+  <div class="modal-box card merge-box">
+    <div class="modal-head">
+      <h3><i data-lucide="combine"></i> <span data-i18n="merge.title"></span></h3>
+      <button class="icon-btn" data-close><i data-lucide="x"></i></button>
+    </div>
+    <div id="merge-body"></div>
   </div>
 </div>
 

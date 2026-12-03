@@ -1,4 +1,5 @@
 """LM Studio client (OpenAI-compatible API): preference summarizing and news filtering."""
+import json
 import logging
 import re
 from typing import Any
@@ -9,7 +10,7 @@ from . import db
 from .config import settings
 from .db import FastFilter, RuleKind, SettingKey
 from .i18n import Lang, get_lang, t
-from .rules import RELEVANCE_MAX, RELEVANCE_MIN, Verdict, VerdictError, parse_verdict
+from .rules import JSON_RE, RELEVANCE_MAX, RELEVANCE_MIN, Verdict, VerdictError, parse_verdict
 
 log = logging.getLogger("morning-news.llm")
 
@@ -55,6 +56,18 @@ PROMPTS: dict[str, dict] = {
             "«Не показывать: происшествия (пожары, ДТП) вне моего района». "
             "Если в сведениях о пользователе есть его район, город или работа и тема может касаться его лично, "
             "добавь исключение («кроме …» / «вне моего района»). Ответь только текстом правила, без кавычек."
+        ),
+        "merge": (
+            "Ты сокращаешь список правил фильтра новостной ленты. Каждое правило — что скрывать, "
+            "у каждого номер в квадратных скобках. Разложи ВСЕ правила по группам: в одну группу попадают правила "
+            "на одну тему — повторы, пересекающиеся правила, частные случаи общего правила "
+            "(например: реклама/розыгрыши/опросы; фондовый рынок/акции/облигации; коррупция/скандалы чиновников). "
+            "Правило, которому нет пары, — отдельная группа из одного номера. Каждый номер — ровно в одной группе.\n"
+            "Для каждой группы напиши одно правило: начинается с «Не показывать:», до 40 слов, перечисляет все темы "
+            "и примеры из исходных правил группы, чтобы скрывалось всё, что скрывали они. "
+            "Исключения («кроме …», «вне моего района») сохраняй только если они есть во ВСЕХ правилах группы, "
+            "иначе такие правила не объединяй. Ничего не добавляй от себя.\n"
+            "Ответь строго JSON: {\"groups\": [{\"rule_ids\": [номера], \"rule\": \"текст\"}]}."
         ),
         "hints": {
             RuleKind.TOPIC: "Скрывать эту ТЕМУ (о чём новость), из любых каналов.",
@@ -109,6 +122,18 @@ PROMPTS: dict[str, dict] = {
             "If the information about the user includes their district, city or work and the topic may "
             "concern them personally, add an exception (“except …” / “outside my district”). "
             "Reply with the rule text only, without quotes."
+        ),
+        "merge": (
+            "You shorten the list of news feed filter rules. Each rule says what to hide and has a number "
+            "in square brackets. Put ALL rules into groups: one group holds rules on one topic — repeats, "
+            "overlapping rules, special cases of a general rule "
+            "(e.g. ads/giveaways/polls; stock market/shares/bonds; corruption/officials' scandals). "
+            "A rule with no pair is a group of one number. Every number goes into exactly one group.\n"
+            "For each group write one rule: it starts with “Don't show:”, is up to 40 words and lists all topics "
+            "and examples of the group's original rules, so everything they hid stays hidden. "
+            "Keep exceptions (“except …”, “outside my district”) only if ALL rules of the group have them, "
+            "otherwise don't merge such rules. Add nothing of your own.\n"
+            "Reply strictly with JSON: {\"groups\": [{\"rule_ids\": [numbers], \"rule\": \"text\"}]}."
         ),
         "hints": {
             RuleKind.TOPIC: "Hide this TOPIC (what the post is about), from any channel.",
@@ -165,6 +190,27 @@ DECISION_SCHEMA = {
     "required": ["matched_rule_ids", "personal_relevance", "reason"],
     "additionalProperties": False,
 }
+
+MERGE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "groups": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "rule_ids": {"type": "array", "items": {"type": "integer"}},
+                    "rule": {"type": "string"},
+                },
+                "required": ["rule_ids", "rule"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["groups"],
+    "additionalProperties": False,
+}
+MERGE_MAX_TOKENS = 4096
 
 # Fast mode: no "reason" — it is never shown to the user, and generating it is the slowest part.
 DECISION_FAST_SCHEMA = {
@@ -307,6 +353,35 @@ class LLMService:
         if not rule:
             raise LLMError(t("llm.empty"))
         return rule
+
+    async def merge_rules(self, rules: list[dict]) -> list[dict]:
+        """Groups of overlapping rules with one merged rule for each: [{"rule_ids": [..], "rule": ".."}].
+
+        Ids the LLM invented, repeated ids and groups of fewer than two rules are dropped.
+        """
+        rules_text = "\n".join(f"[{rule['id']}] {rule['rule']}" for rule in rules)
+        raw = await self.chat(_prompts()["merge"], rules_text, MERGE_SCHEMA, max_tokens=MERGE_MAX_TOKENS)
+        match = JSON_RE.search(raw)
+        try:
+            groups = json.loads(match.group(0))["groups"] if match else None
+        except (ValueError, KeyError, TypeError):
+            groups = None
+        if not isinstance(groups, list):
+            raise LLMError(t("llm.parse_failed", error=raw[:200]))
+
+        known = {rule["id"] for rule in rules}
+        used: set[int] = set()
+        result = []
+        for group in groups:
+            if not isinstance(group, dict):
+                continue
+            ids = [i for i in dict.fromkeys(group.get("rule_ids") or []) if i in known and i not in used]
+            text = str(group.get("rule") or "").strip().strip(QUOTES).strip()
+            if len(ids) < 2 or not text:
+                continue
+            used.update(ids)
+            result.append({"rule_ids": ids, "rule": text})
+        return result
 
     async def same_news(self, first: str, first_channel: str, second: str, second_channel: str) -> bool:
         """Does the second post repeat the news of the first one (possibly reworded or translated)?"""

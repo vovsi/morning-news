@@ -357,3 +357,12 @@ textarea { resize: vertical; }
   .select-wrap select { min-width: 0; }
   .dislike-btn span { display: none; }
 }
+
+/* merge rules */
+.merge-box { width: min(720px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; }
+#merge-body { overflow-y: auto; min-height: 0; }
+.merge-group { border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin: 10px 0; }
+.merge-group.off { opacity: .5; }
+.merge-group textarea { width: 100%; margin-top: 8px; }
+.merge-sources { margin: 8px 0 0; padding-left: 20px; font-size: 13px; }
+.merge-sources li { margin: 2px 0; }

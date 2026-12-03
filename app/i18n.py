@@ -73,6 +73,14 @@ MESSAGES: dict[str, dict[str, str]] = {
         Lang.EN: "Channel “{title}” is already added",
         Lang.RU: "Канал «{title}» уже добавлен",
     },
+    "api.merge_too_few": {
+        Lang.EN: "At least two active rules are needed to merge",
+        Lang.RU: "Для объединения нужно хотя бы два активных правила",
+    },
+    "api.merge_nothing": {
+        Lang.EN: "Nothing to merge",
+        Lang.RU: "Нечего объединять",
+    },
     "api.rule_not_found": {
         Lang.EN: "Rule not found",
         Lang.RU: "Правило не найдено",

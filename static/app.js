@@ -815,11 +815,80 @@ function renderDialogs() {
 
 /* ---------------- settings: preferences ---------------- */
 
+const merge = { token: 0, groups: [] };
+
+function closeMergeModal() {
+  merge.token++;  // ignore an answer that arrives after closing
+  $("#merge-modal").classList.add("hidden");
+}
+
+async function openMerge() {
+  const token = ++merge.token;
+  const body = $("#merge-body");
+  $("#merge-modal").classList.remove("hidden");
+  body.innerHTML = `<p class="muted rule-loading"><i data-lucide="loader-circle" class="spin"></i> ${esc(t("merge.thinking"))}</p>`;
+  icons();
+  let r;
+  try { r = await api("POST", "/api/filters/merge/preview"); }
+  catch (e) {
+    if (token !== merge.token) return;
+    body.innerHTML = `
+      <div class="callout bad"><i data-lucide="circle-alert"></i><p>${esc(e.message)}</p></div>
+      <div class="row end">
+        <button class="btn" data-close><i data-lucide="x"></i>${esc(t("common.cancel"))}</button>
+        <button class="btn primary" id="merge-retry"><i data-lucide="refresh-cw"></i>${esc(t("common.retry"))}</button>
+      </div>`;
+    icons();
+    $("#merge-retry").onclick = openMerge;
+    return;
+  }
+  if (token !== merge.token) return;
+  merge.groups = r.groups;
+  if (!r.groups.length) {
+    body.innerHTML = `
+      <div class="callout ok"><i data-lucide="circle-check"></i><p>${esc(t("merge.none"))}</p></div>
+      <div class="row end"><button class="btn" data-close><i data-lucide="x"></i>${esc(t("common.cancel"))}</button></div>`;
+    icons();
+    return;
+  }
+  body.innerHTML = `
+    <p class="muted">${esc(t("merge.summary", { before: r.before, after: r.after }))}</p>
+    ${r.groups.map((g, i) => `
+      <div class="merge-group" data-group="${i}">
+        <label class="switch"><input type="checkbox" checked><span class="slider"></span>${esc(t("merge.group", { n: g.rule_ids.length }))}</label>
+        <textarea rows="2">${esc(g.rule)}</textarea>
+        <ul class="merge-sources muted">${g.sources.map(src => `<li>${esc(src.rule)}</li>`).join("")}</ul>
+      </div>`).join("")}
+    <div class="row end">
+      <button class="btn" data-close><i data-lucide="x"></i>${esc(t("common.cancel"))}</button>
+      <button class="btn primary" id="merge-apply"><i data-lucide="combine"></i><span>${esc(t("merge.apply"))}</span></button>
+    </div>`;
+  icons();
+  $$(".merge-group", body).forEach(el => {
+    const box = $("input[type=checkbox]", el);
+    box.onchange = () => el.classList.toggle("off", !box.checked);
+  });
+  $("#merge-apply").onclick = e => withBusy(e.currentTarget, applyMerge);
+}
+
+async function applyMerge() {
+  const groups = $$("#merge-body .merge-group")
+    .filter(el => $("input[type=checkbox]", el).checked)
+    .map(el => ({ rule_ids: merge.groups[Number(el.dataset.group)].rule_ids, rule: $("textarea", el).value.trim() }));
+  if (!groups.length) { closeMergeModal(); return; }
+  if (groups.some(g => !g.rule)) { toast(t("rule.empty"), "error"); return; }
+  const r = await api("POST", "/api/filters/merge/apply", { groups });
+  closeMergeModal();
+  toast(t("merge.done", { n: r.created.length }), "success");
+  loadFilters(); refreshStatus();
+}
+
 async function loadFilters() {
   const list = $("#filters-list");
   let filters;
   try { filters = await api("GET", "/api/filters"); }
   catch (e) { toast(e.message, "error"); return; }
+  $("#merge-row").classList.toggle("hidden", filters.filter(f => f.active).length < 2);
   if (!filters.length) {
     list.innerHTML = `<div class="list-empty"><i data-lucide="filter-x"></i>${esc(t("filters.empty"))}</div>`;
   } else {
@@ -994,6 +1063,8 @@ function bind() {
   });
   window.addEventListener("scroll", closeDislikeMenu, { passive: true });
   window.addEventListener("resize", closeDislikeMenu);
+  $("#btn-merge").onclick = openMerge;
+  $("#merge-modal").onclick = e => { if (e.target.id === "merge-modal" || e.target.closest("[data-close]")) closeMergeModal(); };
   $("#rule-modal").onclick = e => { if (e.target.id === "rule-modal" || e.target.closest("[data-close]")) closeRuleModal(); };
 
   $("#feed").onclick = e => {

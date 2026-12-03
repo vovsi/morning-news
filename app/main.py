@@ -87,6 +87,15 @@ class FilterPatch(BaseModel):
     rule: str
 
 
+class MergeGroupIn(BaseModel):
+    rule_ids: list[int]
+    rule: str
+
+
+class MergeApplyIn(BaseModel):
+    groups: list[MergeGroupIn]
+
+
 class FilterActiveIn(BaseModel):
     active: bool
 
@@ -270,6 +279,64 @@ async def filters_set_active(filter_id: int, body: FilterActiveIn):
     state = RuleState.ACTIVE if body.active else RuleState.INACTIVE
     db.execute("UPDATE filters SET active = ? WHERE id = ?", (state, filter_id))
     return _get_rule(filter_id)
+
+
+@app.post("/api/filters/merge/preview", summary="Ask LLM which active rules overlap and how to merge them")
+async def filters_merge_preview():
+    """Nothing is changed: the user reviews the groups and applies them with /api/filters/merge/apply."""
+    rules = db.query("SELECT id, rule FROM filters WHERE active = ? ORDER BY id", (RuleState.ACTIVE,))
+    if len(rules) < 2:
+        raise HTTPException(400, t("api.merge_too_few"))
+    texts = {rule["id"]: rule["rule"] for rule in rules}
+    groups = await llm.merge_rules(rules)
+    for group in groups:
+        group["sources"] = [{"id": i, "rule": texts[i]} for i in group["rule_ids"]]
+    merged = sum(len(group["rule_ids"]) for group in groups)
+    return {"before": len(rules), "after": len(rules) - merged + len(groups), "groups": groups}
+
+
+@app.post("/api/filters/merge/apply", summary="Replace each group of rules with one merged rule")
+async def filters_merge_apply(body: MergeApplyIn):
+    """Statistics are summed, news hidden by the old rules now point to the merged one."""
+    if runner.running:
+        raise HTTPException(400, t("api.digest_busy"))
+    used: set[int] = set()
+    created = []
+    for group in body.groups:
+        text = group.rule.strip()
+        ids = [i for i in dict.fromkeys(group.rule_ids) if i not in used]
+        if not text or len(ids) < 2:
+            continue
+        marks = ",".join("?" * len(ids))
+        old = db.query(f"SELECT * FROM filters WHERE id IN ({marks}) ORDER BY id", tuple(ids))
+        if len(old) < 2:
+            continue
+        used.update(rule["id"] for rule in old)
+        kinds = {rule["kind"] for rule in old}
+        filter_id = db.execute(
+            "INSERT INTO filters(source_text, rule, created_at, kind, active, hits, false_hides) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?)",
+            (
+                "\n".join(rule["rule"] for rule in old),
+                text,
+                db.now_iso(),
+                kinds.pop() if len(kinds) == 1 else RuleKind.MANUAL,
+                RuleState.ACTIVE,
+                sum(rule["hits"] for rule in old),
+                sum(rule["false_hides"] for rule in old),
+            ),
+        )
+        old_ids = tuple(rule["id"] for rule in old)
+        old_marks = ",".join("?" * len(old_ids))
+        db.execute(
+            f"UPDATE digest_items SET rule_id = ?, reason = ? WHERE rule_id IN ({old_marks})",
+            (filter_id, text, *old_ids),
+        )
+        db.execute(f"DELETE FROM filters WHERE id IN ({old_marks})", old_ids)
+        created.append(filter_id)
+    if not created:
+        raise HTTPException(400, t("api.merge_nothing"))
+    return {"created": created}
 
 
 @app.delete("/api/filters/{filter_id}", summary="Delete a filter rule")
