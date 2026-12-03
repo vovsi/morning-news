@@ -1,0 +1,313 @@
+"""Telegram user client (Telethon): login, channel resolving, posts and media fetching."""
+import asyncio
+import logging
+import re
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from telethon import TelegramClient
+from telethon.errors import (
+    FloodWaitError,
+    PasswordHashInvalidError,
+    PhoneCodeExpiredError,
+    PhoneCodeInvalidError,
+    PhoneNumberInvalidError,
+    SessionPasswordNeededError,
+)
+from telethon.tl.types import Channel, Message, MessageMediaWebPage, PeerChannel, WebPage
+
+from .config import settings
+
+log = logging.getLogger("morning-news.telegram")
+
+LINK_RE = re.compile(r"^(?:https?://)?(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)/(.+)$", re.I)
+PRIVATE_LINK_RE = re.compile(r"^c/(\d+)")
+USERNAME_RE = re.compile(r"^(?:s/)?([A-Za-z0-9_]{4,})")
+
+
+class TelegramError(Exception):
+    pass
+
+
+@dataclass
+class Post:
+    channel: dict[str, Any]
+    messages: list[Message]
+    posted_at: datetime
+    message_id: int
+    text_plain: str
+    text_html: str
+    link: str = field(default="")
+
+
+def _mask_phone(phone: str) -> str:
+    digits = re.sub(r"\D", "", phone)
+    if len(digits) < 6:
+        return phone
+    return f"+{digits[:3]}•••••{digits[-2:]}"
+
+
+def post_link(channel: dict[str, Any], message_id: int) -> str:
+    if channel.get("username"):
+        return f"https://t.me/{channel['username']}/{message_id}"
+    return f"https://t.me/c/{channel['tg_id']}/{message_id}"
+
+
+class TelegramService:
+    def __init__(self) -> None:
+        self._client: TelegramClient | None = None
+        self._lock = asyncio.Lock()
+        self._phone: str | None = None
+        self._code_hash: str | None = None
+        self._password_needed = False
+
+    @property
+    def configured(self) -> bool:
+        return bool(settings.tg_api_id and settings.tg_api_hash)
+
+    async def client(self) -> TelegramClient:
+        if not self.configured:
+            raise TelegramError("TG_API_ID и TG_API_HASH не заданы в .env")
+        async with self._lock:
+            if self._client is None:
+                settings.data_dir.mkdir(parents=True, exist_ok=True)
+                self._client = TelegramClient(
+                    str(settings.data_dir / "telegram"),
+                    settings.tg_api_id,
+                    settings.tg_api_hash,
+                    device_model="Morning News",
+                    system_version="Docker",
+                    app_version="1.0",
+                )
+                self._client.parse_mode = "html"
+            if not self._client.is_connected():
+                await self._client.connect()
+        return self._client
+
+    async def authorized_client(self) -> TelegramClient:
+        client = await self.client()
+        if not await client.is_user_authorized():
+            raise TelegramError("Telegram не подключён — авторизуйтесь в настройках")
+        return client
+
+    async def disconnect(self) -> None:
+        if self._client is not None and self._client.is_connected():
+            await self._client.disconnect()
+
+    # ---------- auth ----------
+
+    async def status(self) -> dict[str, Any]:
+        result: dict[str, Any] = {
+            "configured": self.configured,
+            "authorized": False,
+            "user": None,
+            "phone_in_env": bool(settings.tg_phone),
+            "phone_hint": _mask_phone(settings.tg_phone) if settings.tg_phone else None,
+            "code_sent": self._code_hash is not None,
+            "password_needed": self._password_needed,
+            "error": None,
+        }
+        if not self.configured:
+            return result
+        try:
+            client = await self.client()
+            if await client.is_user_authorized():
+                me = await client.get_me()
+                result["authorized"] = True
+                result["user"] = {
+                    "name": " ".join(filter(None, [me.first_name, me.last_name])),
+                    "username": me.username,
+                    "phone": _mask_phone(me.phone or ""),
+                }
+        except Exception as e:  # network problems etc.
+            result["error"] = str(e)
+        return result
+
+    async def send_code(self, phone: str | None) -> None:
+        phone = (phone or settings.tg_phone).strip()
+        if not phone:
+            raise TelegramError("Укажите номер телефона (или TG_PHONE в .env)")
+        client = await self.client()
+        try:
+            sent = await client.send_code_request(phone)
+        except PhoneNumberInvalidError:
+            raise TelegramError("Неверный номер телефона")
+        except FloodWaitError as e:
+            raise TelegramError(f"Слишком много попыток, подождите {e.seconds} сек.")
+        self._phone = phone
+        self._code_hash = sent.phone_code_hash
+        self._password_needed = False
+
+    async def sign_in(self, code: str) -> dict[str, bool]:
+        if not self._code_hash:
+            raise TelegramError("Сначала запросите код")
+        client = await self.client()
+        try:
+            await client.sign_in(phone=self._phone, code=code.strip(), phone_code_hash=self._code_hash)
+        except PhoneCodeInvalidError:
+            raise TelegramError("Неверный код")
+        except PhoneCodeExpiredError:
+            self._code_hash = None
+            raise TelegramError("Код устарел, запросите новый")
+        except SessionPasswordNeededError:
+            if settings.tg_password:
+                await self.sign_in_password(settings.tg_password)
+                return {"password_needed": False}
+            self._password_needed = True
+            return {"password_needed": True}
+        self._reset_login()
+        return {"password_needed": False}
+
+    async def sign_in_password(self, password: str) -> None:
+        client = await self.client()
+        try:
+            await client.sign_in(password=password)
+        except PasswordHashInvalidError:
+            raise TelegramError("Неверный пароль двухфакторной аутентификации")
+        self._reset_login()
+
+    async def logout(self) -> None:
+        client = await self.client()
+        await client.log_out()
+        self._client = None
+        self._reset_login()
+
+    def _reset_login(self) -> None:
+        self._phone = None
+        self._code_hash = None
+        self._password_needed = False
+
+    # ---------- channels ----------
+
+    async def dialogs(self) -> list[dict[str, Any]]:
+        client = await self.authorized_client()
+        result = []
+        async for dialog in client.iter_dialogs():
+            entity = dialog.entity
+            if isinstance(entity, Channel):
+                result.append({
+                    "tg_id": entity.id,
+                    "title": entity.title,
+                    "username": entity.username,
+                    "broadcast": bool(entity.broadcast),
+                })
+        return result
+
+    async def resolve(self, ref: str | None = None, tg_id: int | None = None) -> dict[str, Any]:
+        client = await self.authorized_client()
+        try:
+            if tg_id:
+                entity = await client.get_entity(PeerChannel(int(tg_id)))
+            else:
+                entity = await client.get_entity(self._normalize_ref(ref or ""))
+        except (ValueError, TypeError) as e:
+            raise TelegramError(f"Канал не найден: {e}")
+        if not isinstance(entity, Channel):
+            raise TelegramError("Это не канал и не группа")
+        return {
+            "tg_id": entity.id,
+            "title": entity.title,
+            "username": entity.username,
+            "avatar": await self._download_avatar(client, entity),
+        }
+
+    @staticmethod
+    def _normalize_ref(ref: str) -> Any:
+        ref = ref.strip()
+        if not ref:
+            raise TelegramError("Укажите @username или ссылку на канал")
+        match = LINK_RE.match(ref)
+        if match:
+            path = match.group(1)
+            if path.startswith("+") or path.startswith("joinchat/"):
+                return ref  # invite link, works only if already joined
+            private = PRIVATE_LINK_RE.match(path)
+            if private:
+                return PeerChannel(int(private.group(1)))
+            username = USERNAME_RE.match(path)
+            if username:
+                return username.group(1)
+        return ref.lstrip("@")
+
+    @staticmethod
+    async def _download_avatar(client: TelegramClient, entity: Channel) -> str | None:
+        target = settings.media_dir / "avatars" / f"{entity.id}.jpg"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            saved = await client.download_profile_photo(entity, file=str(target), download_big=False)
+        except Exception as e:
+            log.warning("avatar download failed for %s: %s", entity.id, e)
+            return None
+        return f"/media/avatars/{entity.id}.jpg" if saved else None
+
+    async def _input_entity(self, client: TelegramClient, channel: dict[str, Any]):
+        try:
+            return await client.get_input_entity(PeerChannel(channel["tg_id"]))
+        except (ValueError, TypeError):
+            if channel.get("username"):
+                return await client.get_input_entity(channel["username"])
+            await client.get_dialogs()  # refresh entity cache
+            return await client.get_input_entity(PeerChannel(channel["tg_id"]))
+
+    # ---------- posts ----------
+
+    async def fetch_posts(self, channel: dict[str, Any], since: datetime, until: datetime) -> list[Post]:
+        client = await self.authorized_client()
+        entity = await self._input_entity(client, channel)
+
+        groups: dict[str, list[Message]] = {}
+        async for msg in client.iter_messages(entity, limit=settings.max_posts_per_channel or None):
+            if msg.date < since:
+                break
+            if msg.date > until or msg.action is not None:
+                continue
+            key = f"g{msg.grouped_id}" if msg.grouped_id else f"m{msg.id}"
+            groups.setdefault(key, []).append(msg)
+
+        posts = []
+        for messages in groups.values():
+            messages.sort(key=lambda m: m.id)
+            with_text = next((m for m in messages if m.raw_text), None)
+            if with_text is None and not any(m.media for m in messages):
+                continue
+            first = messages[0]
+            posts.append(Post(
+                channel=channel,
+                messages=messages,
+                posted_at=first.date,
+                message_id=first.id,
+                text_plain=with_text.raw_text if with_text else "",
+                text_html=with_text.text if with_text else "",
+                link=post_link(channel, first.id),
+            ))
+        return posts
+
+    async def download_media(self, post: Post, target_dir: Path, url_prefix: str) -> list[dict[str, str]]:
+        client = await self.authorized_client()
+        target_dir.mkdir(parents=True, exist_ok=True)
+        result = []
+        for msg in post.messages:
+            try:
+                saved, kind = await self._download_one(client, msg, target_dir)
+            except Exception as e:
+                log.warning("media download failed for %s/%s: %s", post.channel["title"], msg.id, e)
+                continue
+            if saved:
+                result.append({"url": f"{url_prefix}/{Path(saved).name}", "kind": kind})
+        return result
+
+    @staticmethod
+    async def _download_one(client: TelegramClient, msg: Message, target_dir: Path) -> tuple[str | None, str]:
+        if msg.photo:
+            return await client.download_media(msg, file=str(target_dir / f"{msg.id}.jpg")), "photo"
+        if msg.document and getattr(msg.document, "thumbs", None):
+            kind = "video" if (msg.video or msg.gif) else "document"
+            saved = await client.download_media(msg, file=str(target_dir / f"{msg.id}_thumb.jpg"), thumb=-1)
+            return saved, kind
+        media = msg.media
+        if isinstance(media, MessageMediaWebPage) and isinstance(media.webpage, WebPage) and media.webpage.photo:
+            saved = await client.download_media(media.webpage.photo, file=str(target_dir / f"{msg.id}_preview.jpg"))
+            return saved, "preview"
+        return None, ""

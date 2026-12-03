@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Morning News</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <img src="/static/favicon.svg" alt="" class="brand-logo">
+    <span>Morning News</span>
+  </div>
+  <nav class="tabs">
+    <button class="tab active" data-view="feed"><i data-lucide="newspaper"></i><span>Лента</span></button>
+    <button class="tab" data-view="settings"><i data-lucide="settings"></i><span>Настройки</span></button>
+  </nav>
+  <div class="status-pills">
+    <span class="pill" id="pill-tg" title="Telegram"><i data-lucide="send"></i><span class="dot"></span></span>
+    <span class="pill" id="pill-llm" title="LM Studio"><i data-lucide="brain"></i><span class="dot"></span></span>
+  </div>
+</header>
+
+<main>
+  <!-- ================= FEED ================= -->
+  <section class="view" id="view-feed">
+    <div class="card hero">
+      <div class="hero-text">
+        <h1><i data-lucide="sunrise"></i> Утренняя сводка</h1>
+        <p class="muted" id="period-hint"></p>
+      </div>
+      <div class="hero-actions">
+        <button class="btn primary" id="btn-build"><i data-lucide="sparkles"></i><span>Получить новости</span></button>
+      </div>
+    </div>
+
+    <div class="card progress-card hidden" id="progress-card">
+      <div class="progress-head">
+        <div class="progress-title"><i data-lucide="loader-circle" class="spin"></i><span id="progress-phase">Сбор новостей…</span></div>
+        <button class="btn ghost danger" id="btn-cancel"><i data-lucide="square"></i><span>Остановить</span></button>
+      </div>
+      <div class="bar"><div class="bar-fill" id="bar-fill"></div></div>
+      <div class="bar-caption"><span id="bar-caption"></span><span id="bar-percent"></span></div>
+      <div class="stats">
+        <div class="stat"><i data-lucide="inbox"></i><div><b id="st-total">0</b><span>собрано</span></div></div>
+        <div class="stat"><i data-lucide="list-checks"></i><div><b id="st-processed">0</b><span>обработано</span></div></div>
+        <div class="stat"><i data-lucide="eye"></i><div><b id="st-shown">0</b><span>показано</span></div></div>
+        <div class="stat"><i data-lucide="eye-off"></i><div><b id="st-hidden">0</b><span>скрыто</span></div></div>
+        <div class="stat"><i data-lucide="timer"></i><div><b id="st-elapsed">0:00</b><span>прошло</span></div></div>
+        <div class="stat"><i data-lucide="hourglass"></i><div><b id="st-eta">—</b><span>осталось</span></div></div>
+        <div class="stat"><i data-lucide="clock"></i><div><b id="st-estimate">—</b><span>всего займёт</span></div></div>
+      </div>
+    </div>
+
+    <div class="digest-bar hidden" id="digest-bar">
+      <div class="digest-meta" id="digest-meta"></div>
+      <div class="digest-controls">
+        <label class="switch"><input type="checkbox" id="toggle-hidden"><span class="slider"></span><span id="toggle-hidden-label">Показать скрытые</span></label>
+        <label class="select-wrap" title="История сводок">
+          <i data-lucide="history"></i>
+          <select id="history-select"></select>
+        </label>
+      </div>
+    </div>
+
+    <div id="feed" class="feed"></div>
+  </section>
+
+  <!-- ================= SETTINGS ================= -->
+  <section class="view hidden" id="view-settings">
+    <div class="settings-layout">
+      <aside class="side-nav">
+        <button class="side-tab active" data-panel="telegram"><i data-lucide="send"></i><span>Telegram</span></button>
+        <button class="side-tab" data-panel="channels"><i data-lucide="radio-tower"></i><span>Каналы</span></button>
+        <button class="side-tab" data-panel="prefs"><i data-lucide="filter"></i><span>Предпочтения</span></button>
+        <button class="side-tab" data-panel="llm"><i data-lucide="cpu"></i><span>Нейросеть</span></button>
+      </aside>
+
+      <div class="panels">
+        <!-- Telegram -->
+        <div class="card panel" id="panel-telegram">
+          <h2><i data-lucide="send"></i> Подключение Telegram</h2>
+          <div id="tg-body"></div>
+        </div>
+
+        <!-- Channels -->
+        <div class="card panel hidden" id="panel-channels">
+          <h2><i data-lucide="radio-tower"></i> Каналы-источники</h2>
+          <p class="muted">Укажите @username, ссылку t.me или выберите из своих подписок.</p>
+          <form class="row" id="channel-form">
+            <div class="input-icon"><i data-lucide="at-sign"></i><input id="channel-input" placeholder="@channel или https://t.me/channel" autocomplete="off"></div>
+            <button class="btn primary" type="submit"><i data-lucide="plus"></i><span>Добавить</span></button>
+            <button class="btn" type="button" id="btn-dialogs"><i data-lucide="list-plus"></i><span>Из моих подписок</span></button>
+          </form>
+          <div id="channels-list" class="list"></div>
+        </div>
+
+        <!-- Preferences -->
+        <div class="card panel hidden" id="panel-prefs">
+          <h2><i data-lucide="filter"></i> Мои предпочтения</h2>
+          <p class="muted">Опишите своими словами, что вы <b>не хотите</b> видеть. Нейросеть превратит это в правило фильтра.
+            Можно указывать исключения — например: <i>«не показывай отключения воды, если это не мой район Оболонь или улица Героев Днепра»</i>.</p>
+          <form id="filter-form">
+            <textarea id="filter-input" rows="3" placeholder="Например: не хочу видеть рекламу, розыгрыши и гороскопы"></textarea>
+            <div class="row end">
+              <button class="btn primary" type="submit" id="btn-filter"><i data-lucide="wand-sparkles"></i><span>Добавить</span></button>
+            </div>
+          </form>
+          <div id="filters-list" class="list"></div>
+        </div>
+
+        <!-- LLM -->
+        <div class="card panel hidden" id="panel-llm">
+          <h2><i data-lucide="cpu"></i> LM Studio</h2>
+          <div id="llm-body"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="modal hidden" id="modal">
+  <div class="modal-box card">
+    <div class="modal-head">
+      <h3><i data-lucide="list-plus"></i> Мои подписки</h3>
+      <button class="icon-btn" data-close><i data-lucide="x"></i></button>
+    </div>
+    <div class="input-icon"><i data-lucide="search"></i><input id="dialogs-search" placeholder="Поиск…" autocomplete="off"></div>
+    <div id="dialogs-list" class="list scroll"></div>
+  </div>
+</div>
+
+<div class="lightbox hidden" id="lightbox"><img alt=""></div>
+<div id="toasts"></div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

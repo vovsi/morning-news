@@ -1,0 +1,45 @@
+"""Application settings loaded from environment (.env via docker compose)."""
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+
+def _env(name: str, default: str = "") -> str:
+    return os.getenv(name, default).strip()
+
+
+def _int(name: str, default: int) -> int:
+    try:
+        return int(_env(name, str(default)))
+    except ValueError:
+        return default
+
+
+@dataclass(frozen=True)
+class Settings:
+    tg_api_id: int = _int("TG_API_ID", 0)
+    tg_api_hash: str = _env("TG_API_HASH")
+    tg_phone: str = _env("TG_PHONE")
+    tg_password: str = _env("TG_PASSWORD")
+
+    lmstudio_url: str = _env("LMSTUDIO_URL", "http://host.docker.internal:1234/v1").rstrip("/")
+    lmstudio_model: str = _env("LMSTUDIO_MODEL")
+    lmstudio_api_key: str = _env("LMSTUDIO_API_KEY", "lm-studio")
+    llm_timeout: float = float(_int("LLM_TIMEOUT", 180))
+    llm_concurrency: int = max(1, _int("LLM_CONCURRENCY", 1))
+    llm_max_tokens: int = _int("LLM_MAX_TOKENS", 1024)
+    llm_max_post_chars: int = _int("LLM_MAX_POST_CHARS", 4000)
+
+    timezone: ZoneInfo = field(default_factory=lambda: ZoneInfo(_env("TZ", "UTC") or "UTC"))
+    data_dir: Path = Path(_env("DATA_DIR", "/app/data"))
+    keep_digests: int = max(1, _int("KEEP_DIGESTS", 7))
+    # 0 = unlimited (the period boundary stops reading anyway)
+    max_posts_per_channel: int = max(0, _int("MAX_POSTS_PER_CHANNEL", 0))
+
+    @property
+    def media_dir(self) -> Path:
+        return self.data_dir / "media"
+
+
+settings = Settings()
