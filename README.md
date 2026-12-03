@@ -107,7 +107,8 @@ docker run --rm -v "$PWD":/src -w /src morning-news:latest sh -c "pip install -q
 - all keys and logins live only in `.env` (not tracked by git);
 - the SQLite database, the Telegram session and images are in `data/` (not tracked by git);
 - the site listens on `127.0.0.1` only, so it isn't reachable from outside;
-- the last `KEEP_DIGESTS` digests are kept.
+- the last `KEEP_DIGESTS` digests are kept;
+- `TG_CONCURRENCY`: how many channels are read and media files downloaded at once (default 4).
 
 ## LM Studio
 

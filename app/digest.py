@@ -270,14 +270,12 @@ class DigestRunner:
             unique = await self._dedup(posts)
             st.phase = Phase.FILTERING
             st.filter_started_at = time.monotonic()
-            semaphore = asyncio.Semaphore(settings.llm_concurrency if rules else 4)
+            # Only LLM calls are limited here: media downloads run alongside them.
+            llm_slots = asyncio.Semaphore(settings.llm_concurrency)
             profile = db.get_setting(SettingKey.PROFILE)
-
-            async def worker(post: Post, copies: list[Post]) -> None:
-                async with semaphore:
-                    await self._process(digest_id, post, rules, profile, copies)
-
-            await asyncio.gather(*(worker(post, copies) for post, copies in unique))
+            await asyncio.gather(*(
+                self._process(digest_id, post, rules, profile, copies, llm_slots) for post, copies in unique
+            ))
             for channel in fetched:
                 db.execute(
                     "UPDATE channels SET fetched_until = ? WHERE id = ?",
@@ -307,17 +305,22 @@ class DigestRunner:
         st = self.state
         posts: list[Post] = []
         fetched: list[dict] = []
-        for channel in channels:
-            st.current_channel = channel["title"]
-            try:
-                posts.extend(await self.telegram.fetch_posts(channel, channel["since"], until))
-                fetched.append(channel)
-            except Exception as e:
-                log.warning("fetch failed for %s: %s", channel["title"], e)
-                st.errors += 1
-                st.channel_errors.append(f"{channel['title']}: {e}")
-            st.channels_done += 1
-            st.total = len(posts)
+        slots = asyncio.Semaphore(settings.tg_concurrency)
+
+        async def fetch(channel: dict) -> None:
+            async with slots:
+                st.current_channel = channel["title"]
+                try:
+                    posts.extend(await self.telegram.fetch_posts(channel, channel["since"], until))
+                    fetched.append(channel)
+                except Exception as e:
+                    log.warning("fetch failed for %s: %s", channel["title"], e)
+                    st.errors += 1
+                    st.channel_errors.append(f"{channel['title']}: {e}")
+                st.channels_done += 1
+                st.total = len(posts)
+
+        await asyncio.gather(*(fetch(channel) for channel in channels))
         st.current_channel = ""
         posts.sort(key=lambda p: p.posted_at)
         return posts, fetched
@@ -387,23 +390,35 @@ class DigestRunner:
         return resolution.decision, reason, resolution.rule_id, verdict.personal_relevance
 
     async def _process(
-        self, digest_id: int, post: Post, rules: list[dict], profile: str | None, copies: list[Post] | None = None,
+        self,
+        digest_id: int,
+        post: Post,
+        rules: list[dict],
+        profile: str | None,
+        copies: list[Post] | None = None,
+        llm_slots: asyncio.Semaphore | None = None,
     ) -> None:
         st = self.state
         copies = copies or []
-        merged_text = await self._combine(post, copies) if copies else None
-        decision, reason, rule_id, relevance = await self._evaluate(
-            merged_text or post.text_plain, post.channel["title"], rules, profile,
-        )
+        llm_slots = llm_slots or asyncio.Semaphore(1)
+
+        async def judge() -> tuple[str | None, tuple[str, str | None, int | None, int | None]]:
+            async with llm_slots:
+                merged = await self._combine(post, copies) if copies else None
+                verdict = await self._evaluate(merged or post.text_plain, post.channel["title"], rules, profile)
+            return merged, verdict
 
         # Media is kept for hidden items too: "Wrongly hidden" brings them back intact.
-        media = await self._media(digest_id, post)
+        # It downloads while the LLM works, so the model never waits for Telegram.
+        (merged_text, (decision, reason, rule_id, relevance)), all_media = await asyncio.gather(
+            judge(),
+            asyncio.gather(*(self._media(digest_id, member) for member in [post, *copies])),
+        )
+        media = all_media[0]
         sources = None
         if copies:
             members = sorted([post, *copies], key=lambda p: p.posted_at)
-            source_media = {id(post): media}
-            for copy in copies:
-                source_media[id(copy)] = await self._media(digest_id, copy)
+            source_media = {id(member): m for member, m in zip([post, *copies], all_media)}
             sources = [_source(member, source_media[id(member)]) for member in members]
             # The fullest post may have no pictures while a copy does.
             media = media or next((m for m in source_media.values() if m), [])

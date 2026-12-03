@@ -73,6 +73,7 @@ class TelegramService:
         self._phone: str | None = None
         self._code_hash: str | None = None
         self._password_needed = False
+        self._download_slots = asyncio.Semaphore(settings.tg_concurrency)
 
     @property
     def configured(self) -> bool:
@@ -299,16 +300,21 @@ class TelegramService:
     async def download_media(self, post: Post, target_dir: Path, url_prefix: str) -> list[dict[str, str]]:
         client = await self.authorized_client()
         target_dir.mkdir(parents=True, exist_ok=True)
-        result = []
-        for msg in post.messages:
-            try:
-                saved, kind = await self._download_one(client, msg, target_dir)
-            except Exception as e:
-                log.warning("media download failed for %s/%s: %s", post.channel["title"], msg.id, e)
-                continue
-            if saved:
-                result.append({"url": f"{url_prefix}/{Path(saved).name}", "kind": kind})
-        return result
+
+        async def one(msg: Message) -> tuple[str | None, str]:
+            async with self._download_slots:
+                try:
+                    return await self._download_one(client, msg, target_dir)
+                except Exception as e:
+                    log.warning("media download failed for %s/%s: %s", post.channel["title"], msg.id, e)
+                    return None, ""
+
+        downloaded = await asyncio.gather(*(one(msg) for msg in post.messages))
+        return [
+            {"url": f"{url_prefix}/{Path(saved).name}", "kind": kind}
+            for saved, kind in downloaded
+            if saved
+        ]
 
     @staticmethod
     async def _download_one(client: TelegramClient, msg: Message, target_dir: Path) -> tuple[str | None, str]:

@@ -33,6 +33,9 @@ class Settings:
     # Post text limit in fast filtering mode: shorter prompt, quicker answer.
     llm_fast_post_chars: int = _int("LLM_FAST_POST_CHARS", 1200)
 
+    # Parallel Telegram requests: channels read at once, media files downloaded at once.
+    tg_concurrency: int = max(1, _int("TG_CONCURRENCY", 4))
+
     timezone: ZoneInfo = field(default_factory=lambda: ZoneInfo(_env("TZ", "UTC") or "UTC"))
     data_dir: Path = Path(_env("DATA_DIR", "/app/data"))
     keep_digests: int = max(1, _int("KEEP_DIGESTS", 7))
