@@ -962,9 +962,20 @@ function bindTheme() {
   });
 }
 
+/* ---------------- back to top ---------------- */
+
+function bindToTop() {
+  const btn = $("#btn-top");
+  const update = () => btn.classList.toggle("visible", window.scrollY > 400);
+  window.addEventListener("scroll", update, { passive: true });
+  btn.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
+  update();
+}
+
 async function init() {
   applyStaticI18n();
   bindTheme();
+  bindToTop();
   bind();
   icons();
   const [view, panel] = location.hash.replace("#", "").split("/");

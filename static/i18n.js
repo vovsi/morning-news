@@ -58,6 +58,7 @@ const I18N = {
     "common.disable": "Disable",
     "common.retry": "Retry",
     "common.undo": "Undo",
+    "common.to_top": "Back to top",
     "common.refresh": "Refresh",
     "error.http": "Error {status}",
 
@@ -262,6 +263,7 @@ const I18N = {
     "common.disable": "Выключить",
     "common.retry": "Повторить",
     "common.undo": "Отменить",
+    "common.to_top": "Наверх",
     "common.refresh": "Обновить",
     "error.http": "Ошибка {status}",
 

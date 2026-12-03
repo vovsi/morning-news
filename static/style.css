@@ -334,6 +334,19 @@ textarea { resize: vertical; }
 .toast-action:hover { background: color-mix(in srgb, var(--bg) 28%, transparent); }
 @keyframes pop { from { transform: translateY(10px); opacity: 0; } }
 
+/* back to top */
+.to-top {
+  position: fixed; left: max(16px, calc(50% - 360px - 72px)); bottom: 24px; z-index: 40;
+  width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--surface); color: var(--muted); border: 1px solid var(--border);
+  box-shadow: var(--shadow); cursor: pointer;
+  opacity: 0; visibility: hidden; transform: translateY(8px);
+  transition: opacity .2s, transform .2s, visibility .2s, color .15s, border-color .15s;
+}
+.to-top.visible { opacity: 1; visibility: visible; transform: none; }
+.to-top:hover { color: var(--accent); border-color: var(--accent); }
+.to-top svg.lucide { width: 20px; height: 20px; }
+
 @media (max-width: 760px) {
   .topbar { padding: 10px 16px; gap: 12px; }
   .brand span, .tab span { display: none; }
