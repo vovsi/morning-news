@@ -45,15 +45,21 @@ PROMPTS: dict[str, dict] = {
             "Если не подпадает ни под одно или сомневаешься — пустой список.\n"
             "2. personal_relevance — от 0 до 10: насколько новость касается пользователя лично "
             "(его адреса, района, улицы, города, работы, компании, близких — по сведениям о пользователе). "
-            "0 — не касается или сведений нет, 10 — напрямую касается его (например, отключение воды на его улице).\n"
-            "Ответь строго JSON: {\"matched_rule_ids\": [номера], \"personal_relevance\": число 0-10, "
-            "\"reason\": \"краткое объяснение на русском, до 15 слов\"}."
+            "0 — не касается или сведений нет, 10 — напрямую касается его (например, отключение воды на его улице). "
+            "Выше 3 — только если в тексте новости прямо названы его улица, район, дом, компания или близкие. "
+            "Новость про весь город или область (графики отключений по группам и очередям, общие объявления) "
+            "без упоминания его улицы или района — не выше 3. Другая улица или район того же города — "
+            "это НЕ его адрес: не выше 3. Не додумывай, что новость касается его адреса, "
+            "и не применяй исключения правил «мой район / моя улица», если их нет в тексте.\n"
+            "Ответь строго JSON: {\"reason\": \"краткое объяснение на русском, до 15 слов: какие улицы и районы "
+            "названы в новости\", \"matched_rule_ids\": [номера], \"personal_relevance\": число 0-10}."
         ),
         "decision_fast": (
             "Фильтр новостей. Правила [номер] — что скрывать, с исключениями. "
             "matched_rule_ids — номера правил, под которые новость явно подпадает; при сомнении — []. "
             "personal_relevance 0–10 — насколько новость касается пользователя лично по сведениям о нём "
-            "(0 — не касается или сведений нет). "
+            "(0 — не касается или сведений нет). Выше 3 — только если в тексте прямо названы его улица, район, "
+            "дом или компания; другая улица того же города — не его адрес; новости про весь город или область (графики по группам/очередям) — не выше 3. "
             "Ответ строго JSON: {\"matched_rule_ids\": [номера], \"personal_relevance\": число}."
         ),
         "suggest": (
@@ -151,15 +157,23 @@ PROMPTS: dict[str, dict] = {
             "2. personal_relevance — from 0 to 10: how much the post concerns the user personally "
             "(their address, district, street, city, work, company, family — according to the information "
             "about the user). 0 — doesn't concern them or there is no information, 10 — concerns them directly "
-            "(e.g. a water outage on their street).\n"
-            "Reply strictly with JSON: {\"matched_rule_ids\": [numbers], \"personal_relevance\": number 0-10, "
-            "\"reason\": \"short explanation in English, up to 15 words\"}."
+            "(e.g. a water outage on their street). "
+            "Above 3 only if the post explicitly names their street, district, house, company or family. "
+            "News about the whole city or region (outage schedules by groups or queues, general announcements) "
+            "that doesn't name their street or district — 3 at most. Another street or district of the same city "
+            "is NOT their address: 3 at most. Don't assume the post concerns their address, "
+            "and don't apply “my district / my street” rule exceptions unless the post names them.\n"
+            "Reply strictly with JSON: {\"reason\": \"short explanation in English, up to 15 words: which streets "
+            "and districts the post names\", \"matched_rule_ids\": [numbers], \"personal_relevance\": number 0-10}."
         ),
         "decision_fast": (
             "News filter. Rules [number] say what to hide, with exceptions. "
             "matched_rule_ids — numbers of the rules the post clearly falls under; if unsure — []. "
             "personal_relevance 0–10 — how much the post concerns the user personally according to the "
-            "information about them (0 — it doesn't or there is no information). "
+            "information about them (0 — it doesn't or there is no information). Above 3 only if the post "
+            "explicitly names their street, district, house or company; another street of the same city is not "
+            "their address; news about the whole city or region "
+            "(schedules by groups/queues) — 3 at most. "
             "Reply strictly with JSON: {\"matched_rule_ids\": [numbers], \"personal_relevance\": number}."
         ),
         "suggest": (
@@ -270,12 +284,13 @@ QUOTES = "\"«»“”"
 
 DECISION_SCHEMA = {
     "type": "object",
+    # The reason goes first: the model explains before it scores, which keeps the score honest.
     "properties": {
+        "reason": {"type": "string"},
         "matched_rule_ids": {"type": "array", "items": {"type": "integer"}},
         "personal_relevance": {"type": "integer", "minimum": RELEVANCE_MIN, "maximum": RELEVANCE_MAX},
-        "reason": {"type": "string"},
     },
-    "required": ["matched_rule_ids", "personal_relevance", "reason"],
+    "required": ["reason", "matched_rule_ids", "personal_relevance"],
     "additionalProperties": False,
 }
 
