@@ -74,6 +74,7 @@ def test_parse_rejects_malformed(raw):
 SCHEDULE = "ГРАФІК ДТЕК ВІДКЛЮЧЕНЬ ДЛЯ ДНІПРОПЕТРОВЩИНИ\n1.1 — Світла немає: 10:00–16:30"
 MY_STREET = "Завтра не буде води на проспекті Шевченка, будинки 50-70."
 OTHER_STREET = "Завтра не буде води на вулиці Яворницького, будинки 10-20."
+PROFILE = "живу в городе N, проспект Шевченко 1"
 
 
 def _verdict(mention: str, relevance: int = 10) -> Verdict:
@@ -81,7 +82,7 @@ def _verdict(mention: str, relevance: int = 10) -> Verdict:
 
 
 def test_quote_from_the_post_keeps_relevance():
-    v = ground_relevance(_verdict("проспекті Шевченка"), MY_STREET)
+    v = ground_relevance(_verdict("проспекті Шевченка"), MY_STREET, PROFILE)
     assert v.personal_relevance == 10
 
 
@@ -94,18 +95,25 @@ def test_quote_in_other_language_or_case_still_matches():
     ("проспект Шевченко", SCHEDULE),      # invented: not in the post
     ("проспект Шевченко", OTHER_STREET),  # the user's street put into news about another street
     ("", SCHEDULE),                           # no quote
+    ("вулиці Яворницького", OTHER_STREET),    # quoted from the post, but not the user's street
+    ("проспекті", MY_STREET),                 # only a generic address word in common with the profile
 ])
 def test_unfounded_relevance_is_capped(mention, text):
-    v = ground_relevance(_verdict(mention), text)
+    v = ground_relevance(_verdict(mention), text, PROFILE)
     assert v.personal_relevance == UNFOUNDED_RELEVANCE_MAX
     assert resolve_decision(v.matched_rule_ids, v.personal_relevance, ACTIVE, THRESHOLD).decision == Decision.HIDE
 
 
 def test_low_relevance_is_left_alone():
-    v = ground_relevance(_verdict("", relevance=2), SCHEDULE)
+    v = ground_relevance(_verdict("", relevance=2), SCHEDULE, PROFILE)
     assert v.personal_relevance == 2
 
 
 def test_parse_reads_user_mention():
     v = parse_verdict('{"matched_rule_ids": [], "personal_relevance": 9, "user_mention": " вул. Січова "}')
     assert v.user_mention == "вул. Січова"
+
+
+def test_without_profile_relevance_is_capped():
+    v = ground_relevance(_verdict("проспекті Шевченка"), MY_STREET, None)
+    assert v.personal_relevance == UNFOUNDED_RELEVANCE_MAX

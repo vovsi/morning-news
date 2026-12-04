@@ -664,7 +664,7 @@ class LLMService:
 
         raw = await _shrinking(text, max_chars, ask)
         try:
-            return ground_relevance(parse_verdict(raw), text)
+            return ground_relevance(parse_verdict(raw), text, profile)
         except VerdictError as e:
             raise LLMError(t("llm.parse_failed", error=e)) from e
 

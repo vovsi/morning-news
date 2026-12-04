@@ -17,6 +17,12 @@ MENTION_MIN_WORD = 4  # shorter words ("на", "вул") are not checked
 MENTION_STEM = 5      # words match by their beginning: endings differ between cases and languages
 # Ukrainian and Russian spell the same names with different i/e letters (Дніпро / Днепр).
 _FOLD = str.maketrans("іїиыєё", "ееееее")
+# Address words shared by any two addresses: a match on them alone says nothing.
+GENERIC_PLACE_WORDS = (
+    "проспект проспекті вулиця вулиці улица улице провулок переулок бульвар площа площадь "
+    "район місто город будинок будинки дом дома квартал набережна набережная шосе шоссе "
+    "Україна Украина Дніпро Днепр область"
+)
 
 
 class VerdictError(ValueError):
@@ -89,12 +95,22 @@ def mention_in_text(mention: str, text: str) -> bool:
     return all(stem in present for stem in quoted)
 
 
-def ground_relevance(verdict: Verdict, text: str) -> Verdict:
-    """Cap the relevance when the model's quote of the user's place is not in the post.
+def mention_of_user(mention: str, profile: str) -> bool:
+    """The quote names something from the user's profile (a street, district, company), not just "street"."""
+    specific = set(_stems(mention)) - set(_stems(GENERIC_PLACE_WORDS))
+    return bool(specific & set(_stems(profile)))
 
-    Small models attribute the user's street to any news of their city; the quote check catches it.
+
+def ground_relevance(verdict: Verdict, text: str, profile: str | None) -> Verdict:
+    """Cap the relevance unless the model's quote is in the post and names the user's place from the profile.
+
+    Small models attribute the user's street to any news of their city, or quote another street;
+    the quote check catches both.
     """
-    if verdict.personal_relevance <= UNFOUNDED_RELEVANCE_MAX or mention_in_text(verdict.user_mention, text):
+    if verdict.personal_relevance <= UNFOUNDED_RELEVANCE_MAX:
+        return verdict
+    mention = verdict.user_mention
+    if mention_in_text(mention, text) and mention_of_user(mention, profile or ""):
         return verdict
     return replace(verdict, personal_relevance=UNFOUNDED_RELEVANCE_MAX)
 
