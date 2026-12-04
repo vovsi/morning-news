@@ -76,19 +76,14 @@
   <section class="view hidden" id="view-outages">
     <div class="subtabs">
       <button class="subtab active" data-outage-tab="dashboard"><i data-lucide="gauge"></i><span data-i18n="outage.tab_dashboard"></span></button>
+      <div class="outage-bar" id="outage-bar">
+        <span class="muted" id="outage-hint"></span>
+        <button class="btn small primary" id="btn-analyze"><i data-lucide="refresh-cw"></i><span data-i18n="outage.analyze"></span></button>
+      </div>
       <button class="subtab subtab-icon" data-outage-tab="settings" data-i18n-title="outage.tab_settings"><i data-lucide="settings-2"></i></button>
     </div>
 
     <div id="outage-dashboard">
-      <div class="card hero">
-        <div class="hero-text">
-          <h1><i data-lucide="plug-zap"></i> <span data-i18n="outage.title"></span></h1>
-          <p class="muted" id="outage-hint"></p>
-        </div>
-        <div class="hero-actions">
-          <button class="btn primary" id="btn-analyze"><i data-lucide="scan-search"></i><span data-i18n="outage.analyze"></span></button>
-        </div>
-      </div>
       <div class="outage-grid" id="outage-cards"></div>
     </div>
 

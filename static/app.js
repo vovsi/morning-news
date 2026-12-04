@@ -1250,6 +1250,7 @@ function showOutageTab(tab) {
   outage.tab = tab === "settings" ? "settings" : "dashboard";
   $$(".subtab").forEach(b => b.classList.toggle("active", b.dataset.outageTab === outage.tab));
   $("#outage-dashboard").classList.toggle("hidden", outage.tab !== "dashboard");
+  $("#outage-bar").classList.toggle("invisible", outage.tab !== "dashboard");
   $("#outage-settings").classList.toggle("hidden", outage.tab !== "settings");
   history.replaceState(null, "", outage.tab === "settings" ? "#outages/settings" : "#outages");
   if (outage.tab === "settings") loadOutageSettings();
@@ -1284,9 +1285,7 @@ async function loadOutages() {
 function renderOutages() {
   const r = outage.report;
   if (!r) return;
-  $("#outage-hint").textContent = r.analyzed_at
-    ? t("outage.analyzed", { date: fmtDateTime(r.analyzed_at), hours: r.lookback_hours })
-    : t("outage.never");
+  $("#outage-hint").textContent = r.analyzed_at ? t("outage.analyzed", { date: fmtWhen(r.analyzed_at) }) : "";
   $("#outage-cards").innerHTML = UTILITIES.map(u => outageCard(u, r[u], r)).join("");
   icons();
 }
@@ -1308,59 +1307,48 @@ function outageCard(utility, part, report) {
     }
     return `<div class="card outage-card state-unknown">
       <div class="outage-head"><div class="outage-icon"><i data-lucide="${onIcon}"></i></div>
-        <div><div class="outage-label">${esc(name)}</div><div class="outage-state">${esc(t("outage.unknown"))}</div></div></div>
+        <div class="outage-state">${esc(name)}: ${esc(t("outage.unknown").toLowerCase())}</div></div>
       ${body}</div>`;
   }
   const off = part.state === "off";
   let when;
   if (off) {
     when = part.expected_on
-      ? `<b>${esc(t("outage.expected_on", { time: fmtWhen(part.expected_on) }))}</b> <span class="muted">· ${esc(fmtLeft(part.expected_on))}</span>`
-      : `<b>${esc(t("outage.expected_unknown"))}</b>`;
-    when += ` <span class="muted">· ${esc(t("outage.since", { time: fmtWhen(part.since) }))}</span>`;
+      ? `${esc(t("outage.expected_on", { time: fmtWhen(part.expected_on) }))} · ${esc(fmtLeft(part.expected_on))}`
+      : esc(t("outage.expected_unknown"));
+    when += ` · ${esc(t("outage.since", { time: fmtWhen(part.since) }))}`;
   } else {
     when = part.next_off
-      ? `${esc(t("outage.next_off", { range: fmtRange(part.next_off, part.next_on) }))} <span class="muted">· ${esc(fmtLeft(part.next_off))}</span>`
-      : `<span class="muted">${esc(t("outage.no_next"))}</span>`;
+      ? `${esc(t("outage.next_off", { range: fmtRange(part.next_off, part.next_on) }))} · ${esc(fmtLeft(part.next_off))}`
+      : esc(t("outage.no_next"));
   }
-  const scope = off && part.scope
-    ? `<span class="badge warn">${esc(t(`outage.scope.${part.scope}`))}${part.scope === "group" && part.group ? ` ${esc(part.group)}` : ""}</span>`
-    : "";
-  const facts = [];
-  const place = [part.city, part.district].filter(Boolean).join(", ");
-  if (place) facts.push([t("outage.place"), esc(place)]);
-  if (part.provider) facts.push([t("outage.provider"), esc(part.provider)]);
-  if (utility === "power") {
-    const group = part.group
-      ? `<b>${esc(part.group)}</b>${part.user_group ? ` <span class="muted">· ${esc(t("outage.group_user"))}</span>` : ""}`
-        + (part.group_reason && !part.user_group ? `<div class="muted small">${esc(part.group_reason)}</div>` : "")
-      : `<b>${esc(t("outage.group_none"))}</b>`
-        + (part.group_reason ? `<div class="muted small">${esc(part.group_reason)}</div>` : "")
-        + `<div class="muted small">${esc(t("outage.group_hint"))}</div>`;
-    facts.push([t("outage.group"), group]);
-  }
-  const list = part.outages.length ? `
-    <h4>${esc(t("outage.list"))}</h4>
-    <ul class="outage-list">${part.outages.map(o => `
-      <li class="when-${o.when}">
+  // Past outages are noise, and the next one is already in the "when" line.
+  const later = part.outages.filter(o => o.when !== "past" && (off || o.start !== part.next_off));
+  const list = later.length ? `
+    <ul class="outage-list">${later.map(o => {
+      const tags = [o.kind !== "schedule" && t(`outage.kind.${o.kind}`), o.scope !== "group" && t(`outage.scope.${o.scope}`)].filter(Boolean);
+      return `<li class="when-${o.when}">
         <span class="outage-range">${esc(fmtRange(o.start, o.end))}</span>
-        <span class="outage-tags">${esc(t(`outage.kind.${o.kind}`))} · ${esc(t(`outage.scope.${o.scope}`))}</span>
-        ${o.note ? `<span class="outage-note">${esc(o.note)}</span>` : ""}
-      </li>`).join("")}</ul>` : "";
+        ${tags.length ? `<span class="outage-tags">${esc(tags.join(" · "))}</span>` : ""}
+      </li>`;
+    }).join("")}</ul>` : "";
+  // Without a group the schedules can't be applied: the one thing the user has to fix.
+  const noGroup = utility === "power" && !part.group
+    ? `<div class="callout"><i data-lucide="circle-alert"></i><p>${esc(t("outage.group_hint"))}</p></div>` : "";
   const sources = part.sources?.length ? `
-    <details class="outage-sources"><summary><i data-lucide="link"></i>${esc(t("outage.sources", { n: part.sources.length }))}</summary>
+    <details class="outage-sources"><summary>${esc(t("outage.sources", { n: part.sources.length }))}</summary>
+      ${part.summary ? `<p>${esc(part.summary)}</p>` : ""}
       ${part.sources.map(s => `<a href="${esc(s.link)}" target="_blank" rel="noopener noreferrer">${esc(s.channel)} · ${esc(s.time)}</a>`).join("")}
     </details>` : "";
   return `<div class="card outage-card state-${off ? "off" : "on"}">
     <div class="outage-head">
       <div class="outage-icon"><i data-lucide="${off ? offIcon : onIcon}"></i></div>
-      <div class="grow"><div class="outage-label">${esc(name)}</div><div class="outage-state">${esc(t(`outage.${utility}_${off ? "off" : "on"}`))}</div></div>
-      ${scope}
+      <div class="grow">
+        <div class="outage-state">${esc(t(`outage.${utility}_${off ? "off" : "on"}`))}</div>
+        <div class="outage-when">${when}</div>
+      </div>
     </div>
-    <div class="outage-when">${when}</div>
-    ${part.summary ? `<p class="outage-summary">${esc(part.summary)}</p>` : ""}
-    ${facts.length ? `<dl class="outage-facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join("")}</dl>` : ""}
-    ${list}${sources}
+    ${list}${noGroup}${sources}
   </div>`;
 }
 
