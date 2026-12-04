@@ -46,6 +46,10 @@ class Settings:
     # After this many "Wrongly hidden" the UI suggests editing or disabling the rule.
     rule_false_hides_warn: int = max(1, _int("RULE_FALSE_HIDES_WARN", 1))
 
+    # "Most important" block of the feed: how many news it lists at most, and how much of each news goes to the AI.
+    highlights_max: int = max(1, _int("HIGHLIGHTS_MAX", 5))
+    highlights_item_chars: int = max(150, _int("HIGHLIGHTS_ITEM_CHARS", 600))
+
     # Outages page: how far back the channels are read, and how much of their text goes to the AI.
     outage_lookback_hours: int = max(1, _int("OUTAGE_LOOKBACK_HOURS", 24))
     outage_max_chars: int = max(2000, _int("OUTAGE_MAX_CHARS", 9000))

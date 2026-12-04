@@ -145,6 +145,30 @@ textarea { resize: vertical; }
 .hero p { margin: 0; }
 .hero-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 
+/* ---------- "Most important" block in the hero ---------- */
+.highlights {
+  flex-basis: 100%; padding: 12px 14px; border: 2px solid var(--danger); border-radius: 12px;
+  background: color-mix(in srgb, var(--danger) 6%, transparent);
+}
+.highlights-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.highlights-head b { display: inline-flex; align-items: center; gap: 6px; color: var(--danger); }
+.highlights-head svg.lucide { width: 18px; height: 18px; }
+.highlights-head .muted { font-size: 13px; }
+.highlights-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.highlight {
+  display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 6px 8px; border: 0; border-radius: 8px;
+  background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.highlight:hover { background: color-mix(in srgb, var(--danger) 10%, transparent); }
+.highlight-n { flex-shrink: 0; min-width: 1.2em; font-weight: 700; color: var(--danger); font-variant-numeric: tabular-nums; }
+.highlight-title { flex: 1; min-width: 0; font-weight: 600; }
+.highlight-meta { flex-shrink: 0; font-size: 12px; color: var(--muted); }
+.highlights-state { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+.highlights-state svg.lucide { width: 16px; height: 16px; }
+.news-modal-title svg.lucide { color: var(--danger); }
+#news-body { overflow-y: auto; min-height: 0; }
+@media (max-width: 600px) { .highlight { flex-wrap: wrap; } .highlight-meta { width: 100%; padding-left: calc(1.2em + 10px); } }
+
 /* ---------- progress ---------- */
 .progress-card { margin-top: 16px; }
 .progress-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
@@ -440,3 +464,4 @@ textarea { resize: vertical; }
 .outage-address span { flex: 1; }
 .outage-group { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
 .outage-group p { margin: 0; }
+#news-body .source-media img { height: auto; max-height: 420px; max-width: 100%; }

@@ -132,6 +132,22 @@ PROMPTS: dict[str, dict] = {
             "Пиши на языке постов; если посты на разных языках — на русском. Ответь только текстом новости."
         ),
         "source_post": "ПОСТ {n} (канал «{channel}»)",
+        "highlights": (
+            "Ты выбираешь из новостной ленты самое важное для человека, у которого нет времени читать всё. "
+            "Даны новости (номер в квадратных скобках, канал, текст) и, если есть, сведения о пользователе.\n"
+            "Выбери не больше {max} новостей, которые действительно стоит прочитать: угрозы жизни и безопасности, "
+            "тревоги, чрезвычайные происшествия; то, что прямо касается пользователя (его город, район, улица, "
+            "работа — по сведениям о нём); крупные события с последствиями для многих людей; важные изменения "
+            "законов, правил, цен, тарифов, отключений, работы транспорта и сервисов. "
+            "Не выбирай рекламу, розыгрыши, развлекательное, мнения, слухи и мелкие новости. "
+            "Если важного нет — верни пустой список; не добирай до {max} ради количества.\n"
+            "Упорядочи по важности, самая важная первой. Для каждой: id — номер новости, "
+            "title — суть новости одним коротким предложением до 12 слов на русском, только факты из её текста, "
+            "без эмодзи.\n"
+            "Ответь строго JSON: {{\"items\": [{{\"id\": номер, \"title\": \"текст\"}}]}}."
+        ),
+        "news_list": "НОВОСТИ",
+        "news_entry": "[{id}] канал «{channel}»",
         "hints": {
             RuleKind.TOPIC: "Скрывать эту ТЕМУ (о чём новость), из любых каналов.",
             RuleKind.SOURCE: "Скрывать новости ЭТОГО ИСТОЧНИКА — канала «{channel}»; назови канал в правиле.",
@@ -334,6 +350,22 @@ PROMPTS: dict[str, dict] = {
             "Reply with the news text only."
         ),
         "source_post": "POST {n} (channel “{channel}”)",
+        "highlights": (
+            "You pick the most important news from a news feed for a person who has no time to read it all. "
+            "You get the news (number in square brackets, channel, text) and, if any, information about the user.\n"
+            "Pick at most {max} news items that are really worth reading: threats to life and safety, alerts, "
+            "emergencies; what directly concerns the user (their city, district, street, work — from the "
+            "information about them); major events affecting many people; important changes to laws, rules, "
+            "prices, tariffs, outages, transport and services. "
+            "Don't pick ads, giveaways, entertainment, opinions, rumors or minor news. "
+            "If nothing is important, return an empty list; don't fill up to {max} for the sake of it.\n"
+            "Order by importance, the most important first. For each: id — the news number, "
+            "title — the gist of the news in one short sentence of up to 12 words in English, only facts from "
+            "its text, no emojis.\n"
+            "Reply strictly with JSON: {{\"items\": [{{\"id\": number, \"title\": \"text\"}}]}}."
+        ),
+        "news_list": "NEWS",
+        "news_entry": "[{id}] channel “{channel}”",
         "hints": {
             RuleKind.TOPIC: "Hide this TOPIC (what the post is about), from any channel.",
             RuleKind.SOURCE: "Hide news from THIS SOURCE — the channel “{channel}”; name the channel in the rule.",
@@ -511,6 +543,26 @@ DECISION_FAST_SCHEMA = {
     "required": ["user_mention", "matched_rule_ids", "personal_relevance"],
     "additionalProperties": False,
 }
+
+
+HIGHLIGHTS_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "items": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"id": {"type": "integer"}, "title": {"type": "string"}},
+                "required": ["id", "title"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["items"],
+    "additionalProperties": False,
+}
+# Text of each news item given to the "Most important" pick is halved down to this on context overflow.
+HIGHLIGHTS_MIN_ITEM_CHARS = 150
 
 
 # Most specific first. "unaddressed" ("whoever has no power now") is kept only if the user's group schedule
@@ -871,6 +923,45 @@ class LLMService:
         if not text:
             raise LLMError(t("llm.empty"))
         return text
+
+    async def highlights(self, items: list[dict], profile: str | None, limit: int) -> list[dict]:
+        """The most important of the feed's news: [{"id", "title"}], most important first.
+
+        `items` have `id`, `channel` and `text`. Ids the LLM invented, repeats and empty titles are dropped.
+        """
+        p = _prompts()
+        known = {item["id"] for item in items}
+        chars = settings.highlights_item_chars
+        while True:
+            news = "\n\n".join(
+                f"{p['news_entry'].format(id=item['id'], channel=item['channel'])}:\n\"\"\"\n{item['text'][:chars]}\n\"\"\""
+                for item in items
+            )
+            user = f"{_profile_block(profile)}{p['news_list']}:\n{news}"
+            try:
+                raw = await self.chat(p["highlights"].format(max=limit), user, HIGHLIGHTS_SCHEMA)
+                break
+            except LLMContextOverflow:
+                if chars <= HIGHLIGHTS_MIN_ITEM_CHARS:
+                    raise
+                chars = max(HIGHLIGHTS_MIN_ITEM_CHARS, chars // 2)
+                log.info("context overflow, highlights retried with %s chars per news", chars)
+        match = JSON_RE.search(raw)
+        try:
+            answer = json.loads(match.group(0) if match else raw)
+            picked = answer["items"]
+        except (ValueError, TypeError, KeyError) as e:
+            raise LLMError(t("llm.parse_failed", error=raw[:200])) from e
+        result: list[dict] = []
+        for entry in picked if isinstance(picked, list) else []:
+            try:
+                item_id = int(entry["id"])
+                title = str(entry["title"]).strip().strip(QUOTES).strip()
+            except (ValueError, TypeError, KeyError):
+                continue
+            if item_id in known and title and all(r["id"] != item_id for r in result):
+                result.append({"id": item_id, "title": title})
+        return result[:limit]
 
     async def analyze_outages(
         self, utility: str, profile: str, group: str | None, now: str, posts: list[dict],

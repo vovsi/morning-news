@@ -16,7 +16,7 @@ from . import db, feedback, outages
 from .config import settings
 from .db import ChannelState, Decision, DigestStatus, FastFilter, ItemRestored, RuleKind, RuleState, SettingKey, Utility
 from .digest import DigestError, DigestRunner, item_text, plain_text
-from .i18n import HEADER as LANG_HEADER, set_lang, t
+from .i18n import HEADER as LANG_HEADER, get_lang, set_lang, t
 from .llm import LLMError, LLMService
 from .telegram import TelegramError, TelegramService
 
@@ -139,6 +139,10 @@ class SeenIn(BaseModel):
 
 
 class RefilterIn(BaseModel):
+    item_ids: list[int]
+
+
+class HighlightsIn(BaseModel):
     item_ids: list[int]
 
 
@@ -738,6 +742,60 @@ async def digests_refilter(digest_id: int, body: RefilterIn):
     """Runs in the background like a digest: progress comes from /api/digest/progress."""
     await runner.refilter(digest_id, body.item_ids)
     return {"digest_id": digest_id}
+
+
+# The "Most important" block needs at least this many news in the feed to pick from.
+HIGHLIGHTS_MIN_NEWS = 3
+# One pick at a time: a reload while the LLM works waits for it and gets the cached answer.
+_highlights_lock = asyncio.Lock()
+
+
+def _cached_highlights(digest: dict, ids: list[int]) -> list[dict] | None:
+    """The cached pick when it was made from these news or from more of them (some were hidden or read since).
+
+    None when the feed has news the pick never saw, or when all picked news are gone from the feed.
+    """
+    if not digest["highlights"]:
+        return None
+    cache = json.loads(digest["highlights"])
+    wanted, known = set(ids), set(cache["item_ids"])
+    if cache["lang"] != get_lang() or not wanted <= known:
+        return None
+    items = [entry for entry in cache["items"] if entry["id"] in wanted]
+    return items if items or wanted == known else None
+
+
+@app.post("/api/digests/{digest_id}/highlights", summary="Most important of the news shown in the feed (LLM pick, cached)")
+async def digests_highlights(digest_id: int, body: HighlightsIn):
+    ids = list(dict.fromkeys(body.item_ids))
+    if len(ids) < HIGHLIGHTS_MIN_NEWS:
+        return {"items": []}
+    async with _highlights_lock:
+        digest = db.query_one("SELECT * FROM digests WHERE id = ?", (digest_id,))
+        if digest is None:
+            raise HTTPException(404, t("api.digest_not_found"))
+        cached = _cached_highlights(digest, ids)
+        if cached is not None:
+            return {"items": cached}
+        marks = ",".join("?" * len(ids))
+        rows = db.query(
+            "SELECT id, channel_title, text_html, merged_text FROM digest_items "
+            f"WHERE digest_id = ? AND decision = ? AND id IN ({marks}) ORDER BY posted_at, id",
+            (digest_id, Decision.SHOW, *ids),
+        )
+        news = [
+            {"id": row["id"], "channel": row["channel_title"], "text": text}
+            for row in rows if (text := item_text(row))
+        ]
+        picked = []
+        if len(news) >= HIGHLIGHTS_MIN_NEWS:
+            picked = await llm.highlights(news, db.get_setting(SettingKey.PROFILE), settings.highlights_max)
+        cache = {"lang": get_lang(), "item_ids": ids, "items": picked}
+        db.execute(
+            "UPDATE digests SET highlights = ? WHERE id = ?",
+            (json.dumps(cache, ensure_ascii=False), digest_id),
+        )
+    return {"items": picked}
 
 
 @app.get("/api/digests", summary="Digest history")

@@ -11,6 +11,7 @@ const state = {
   seenOpen: false,     // "Already seen: N" block expanded
   seenNow: new Set(),  // items marked seen during this page load: stay in the feed until reload
   source: null,        // EventSource
+  feedIds: [],         // ids of the news in the main feed list, in feed order
   status: null,
 };
 
@@ -236,6 +237,8 @@ function renderFeed() {
   if (!data?.digest) {
     $("#digest-bar").classList.add("hidden");
     feed.innerHTML = emptyState();
+    state.feedIds = [];
+    updateHighlights();
     icons();
     return;
   }
@@ -292,8 +295,116 @@ function renderFeed() {
   if (block) block.ontoggle = () => { state.hiddenOpen = block.open; };
   const seenBlock = $("#seen-block");
   if (seenBlock) seenBlock.ontoggle = () => { state.seenOpen = seenBlock.open; };
+  state.feedIds = items.map(i => i.id);
+  updateHighlights();
   icons();
   observeSeen();
+}
+
+/* ---------------- feed: "Most important" (LLM pick of the feed's news) ---------------- */
+
+const HIGHLIGHTS_MIN_NEWS = 3;  // fewer news in the feed: nothing to pick from, the block is hidden
+
+// ids: the news the pick was asked for; items: [{id, title}] most important first.
+const highlights = { digestId: null, ids: null, items: null, loading: false, error: null, token: 0 };
+
+/* The pick is reused while the feed only loses news (hidden, read); news it never saw ask for a new one. */
+function updateHighlights() {
+  const h = highlights;
+  const digestId = state.current?.digest?.id;
+  const ids = state.feedIds;
+  if (!digestId || ids.length < HIGHLIGHTS_MIN_NEWS) {
+    h.token++;
+    Object.assign(h, { digestId: null, ids: null, items: null, loading: false, error: null });
+    $("#highlights").classList.add("hidden");
+    return;
+  }
+  const covered = h.digestId === digestId && h.ids && ids.every(id => h.ids.has(id));
+  if (covered && h.loading) return renderHighlights();
+  if (covered && h.items && (ids.length === h.ids.size || h.items.some(x => ids.includes(x.id)))) {
+    return renderHighlights();
+  }
+  fetchHighlights(digestId, ids);
+}
+
+async function fetchHighlights(digestId, ids) {
+  const h = highlights;
+  const token = ++h.token;
+  Object.assign(h, { digestId, ids: new Set(ids), items: null, loading: true, error: null });
+  renderHighlights();
+  try {
+    const r = await api("POST", `/api/digests/${digestId}/highlights`, { item_ids: ids });
+    if (token === h.token) h.items = r.items;
+  } catch (e) {
+    if (token === h.token) h.error = e.message;
+  } finally {
+    if (token === h.token) {
+      h.loading = false;
+      renderHighlights();
+    }
+  }
+}
+
+function renderHighlights() {
+  const h = highlights;
+  const box = $("#highlights");
+  const head = `<div class="highlights-head"><b><i data-lucide="flame"></i>${esc(t("highlights.title"))}</b>
+    <span class="muted">${esc(t("highlights.hint"))}</span></div>`;
+  let body;
+  if (h.loading) {
+    body = `<div class="highlights-state"><i data-lucide="loader-circle" class="spin"></i>${esc(t("highlights.loading"))}</div>`;
+  } else if (h.error) {
+    body = `<div class="highlights-state"><i data-lucide="circle-alert"></i><span>${esc(h.error)}</span>
+      <button class="btn small" data-highlights-retry><i data-lucide="rotate-cw"></i>${esc(t("highlights.retry"))}</button></div>`;
+  } else {
+    const shown = (h.items || []).filter(x => state.feedIds.includes(x.id) && findItem(x.id));
+    body = shown.length
+      ? `<ol class="highlights-list">${shown.map((x, n) => {
+          const item = findItem(x.id);
+          return `<li><button class="highlight" data-highlight="${x.id}" aria-haspopup="dialog">
+            <span class="highlight-n">${n + 1}</span>
+            <span class="highlight-title">${esc(x.title)}</span>
+            <span class="highlight-meta">${esc(item.channel_title)} · ${fmtTime(item.posted_at)}</span>
+          </button></li>`;
+        }).join("")}</ol>`
+      : `<div class="highlights-state"><i data-lucide="check"></i>${esc(t("highlights.empty"))}</div>`;
+  }
+  box.innerHTML = head + body;
+  box.classList.remove("hidden");
+  icons();
+}
+
+/* The full news in a window; opening it counts as reading it. */
+function openNews(id) {
+  const item = findItem(id);
+  if (!item) return;
+  const media = item.media || [];
+  const channelSub = item.channel_username ? `@${esc(item.channel_username)} · ` : "";
+  $("#news-body").innerHTML = `
+    <article class="source-post">
+      <div class="post-head">
+        ${avatar(item.channel_avatar, item.channel_title)}
+        <div>
+          <div class="post-channel">${esc(item.channel_title)}</div>
+          <div class="post-time"><i data-lucide="clock"></i>${channelSub}${fmtDateTime(item.posted_at)}</div>
+        </div>
+        <div class="post-actions">
+          ${item.link ? `<a class="icon-btn post-link" href="${esc(item.link)}" target="_blank" rel="noopener noreferrer" title="${esc(t("post.open_tg"))}"><i data-lucide="external-link"></i></a>` : ""}
+        </div>
+      </div>
+      ${media.length ? `<div class="source-media">${media.map(m => `<div class="m" data-full="${esc(m.url)}"><img src="${esc(m.url)}" alt="" loading="lazy"></div>`).join("")}</div>` : ""}
+      ${item.merged_text ? `<div class="post-text is-merged">${esc(item.merged_text)}</div>` : `<div class="post-text">${sanitize(item.text_html)}</div>`}
+      ${item.sources?.length > 1 ? alsoIn(item.sources.map(src => ({ channel: src.channel, link: src.link }))) : alsoIn(item.also_in)}
+    </article>`;
+  $("#news-modal").classList.remove("hidden");
+  $("#news-body").scrollTop = 0;
+  icons();
+  const card = $(`#feed > .post[data-item="${item.id}"]`);
+  if (card && !item.seen) markSeen(item.id, card);
+}
+
+function closeNews() {
+  $("#news-modal").classList.add("hidden");
 }
 
 /* ---------------- feed: "seen" marks ---------------- */
@@ -1499,12 +1610,30 @@ function bind() {
     const spoiler = e.target.closest(".spoiler");
     if (spoiler) spoiler.classList.add("open");
   };
+  $("#highlights").onclick = e => {
+    const button = e.target.closest("[data-highlight]");
+    if (button) return openNews(button.dataset.highlight);
+    if (e.target.closest("[data-highlights-retry]") && state.current?.digest) {
+      fetchHighlights(state.current.digest.id, state.feedIds);
+    }
+  };
+  $("#news-modal").onclick = e => {
+    if (e.target.id === "news-modal" || e.target.closest("[data-close]")) return closeNews();
+    const media = e.target.closest("[data-full]");
+    if (media) {
+      $("#lightbox img").src = media.dataset.full;
+      $("#lightbox").classList.remove("hidden");
+    }
+    const spoiler = e.target.closest(".spoiler");
+    if (spoiler) spoiler.classList.add("open");
+  };
   $("#lightbox").onclick = () => $("#lightbox").classList.add("hidden");
   document.onkeydown = e => {
     if (e.key === "Escape") {
       // The picture opened from the sources window closes first, then the window.
       if (!$("#lightbox").classList.contains("hidden")) return $("#lightbox").classList.add("hidden");
       closeSources();
+      closeNews();
       $("#modal").classList.add("hidden");
       closeDislikeMenu();
       closeRuleModal();

@@ -183,6 +183,8 @@ def _migrate() -> None:
     # Duplicates combined into one news: LLM-written text from all copies and the original posts.
     _add_column("digest_items", "merged_text", "TEXT")
     _add_column("digest_items", "sources", "TEXT")
+    # "Most important" block: LLM pick cached per digest for the set of news it was made from (JSON).
+    _add_column("digests", "highlights", "TEXT")
     # Items hidden by rules deleted before deleting a rule brought its items back.
     show_items_without_rule()
 

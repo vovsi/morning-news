@@ -159,6 +159,11 @@ const I18N = {
     "post.also_in": "Also in:",
     "post.sources": "Sources ({n}):",
     "sources.title": "Original posts",
+    "highlights.title": "Most important",
+    "highlights.hint": "If there is no time to read the whole feed",
+    "highlights.loading": "The AI is picking the most important news…",
+    "highlights.empty": "Nothing urgent — read the feed at your own pace.",
+    "highlights.retry": "Retry",
 
     "empty.tg_title": "Connect Telegram",
     "empty.tg_text": "Sign in to Telegram to collect news.",
@@ -456,6 +461,11 @@ const I18N = {
     "post.also_in": "Также в:",
     "post.sources": "Источники ({n}):",
     "sources.title": "Оригинальные новости",
+    "highlights.title": "Самое важное",
+    "highlights.hint": "Если нет времени читать всю ленту",
+    "highlights.loading": "Нейросеть выбирает самое важное…",
+    "highlights.empty": "Ничего срочного — ленту можно читать в своём темпе.",
+    "highlights.retry": "Повторить",
 
     "empty.tg_title": "Подключите Telegram",
     "empty.tg_text": "Чтобы собирать новости, авторизуйтесь в Telegram.",
