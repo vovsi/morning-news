@@ -3,8 +3,8 @@ from datetime import datetime, timedelta
 
 from app.config import settings
 from app.outages import (
-    OPEN_OUTAGE_MAX, IntervalWhen, OutageState, current_state, group_number, parse_intervals, parse_local,
-    parse_schedules, provider_of, resolve_unaddressed, schedule_ranges, strip_footers, utility_view,
+    OPEN_OUTAGE_MAX, IntervalWhen, OutageState, current_state, group_notices, group_number, merge_schedule, parse_intervals,
+    parse_local, parse_schedules, provider_of, resolve_unaddressed, schedule_ranges, strip_footers, utility_view,
 )
 
 TZ = settings.timezone
@@ -189,3 +189,44 @@ def test_view_skips_outages_that_ended_before_today():
         outage("2026-12-04 07:00", "2026-12-04 13:30"),
     ]}
     assert [o["start"] for o in utility_view(part, at(8))["outages"]] == [at(7).isoformat()]
+
+
+def test_delay_after_schedule_keeps_power_off():
+    schedule_post = {"full": "Графік ДТЕК\nГрупа 15.1\n07:00 — 13:30\nГрупа 16.1\n10:00 — 13:30; 16:00 — 22:30"}
+    delay_post = {"full": "Група 16.1 де ще немає відновлення\nВідновлення планується до 17:00"}
+    schedule = [outage("2026-12-04 10:00", "2026-12-04 13:30"), outage("2026-12-04 16:00", "2026-12-04 22:30")]
+    answer = [
+        outage("2026-12-04 10:00", "2026-12-04 19:30", post=1),  # misread schedule: replaced
+        outage("2026-12-04 14:28", "2026-12-04 17:00", post=2),  # delay of the schedule: kept
+    ]
+    merged = merge_schedule(answer, schedule, {1: schedule_post, 2: delay_post})
+    assert [(o["start"], o["kind"]) for o in merged] == [
+        ("2026-12-04 10:00", "schedule"), ("2026-12-04 16:00", "schedule"), ("2026-12-04 14:28", "emergency"),
+    ]
+    state = current_state(parse_intervals(merged), at(14, 34))
+    assert state["state"] == OutageState.OFF
+    assert state["expected_on"] == at(22, 30).isoformat()
+
+
+def notice(text: str, hour: int, minute: int = 0, link: str = "n") -> dict:
+    return {"full": text, "posted_at": at(hour, minute).isoformat(), "link": link}
+
+
+def test_group_notice_after_schedule_keeps_power_off():
+    schedule = [outage("2026-12-04 10:00", "2026-12-04 13:30"), outage("2026-12-04 16:00", "2026-12-04 22:30")]
+    posts = [
+        notice("Група 16.1 де ще немає відновлення\nАварійні роботи\nВідновлення планується до 17:00", 14, 28),
+        notice("Група 15.1 де ще немає відновлення\nВідновлення планується до 18:00", 14, 30),
+        notice("Графік ДТЕК\nГрупа 15.1\n07:00 — 13:30\nГрупа 16.1\n10:00 — 13:30", 8),
+    ]
+    found = group_notices(posts, "16.1", "ДТЕК", schedule)
+    assert [(o["start"], o["end"], o["kind"]) for o in found] == [("2026-12-04 10:00", "2026-12-04 17:00", "emergency")]
+    state = current_state(parse_intervals(schedule + found), at(14, 34))
+    assert state["state"] == OutageState.OFF
+    assert state["since"] == at(10).isoformat()
+    assert state["expected_on"] == at(22, 30).isoformat()
+
+
+def test_group_notice_without_schedule_starts_when_posted():
+    [found] = group_notices([notice("По групі 16.1 відновлення очікувати до 12:30", 10, 33)], "16.1", "", [])
+    assert (found["start"], found["end"]) == ("2026-12-04 10:33", "2026-12-04 12:30")

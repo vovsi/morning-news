@@ -77,6 +77,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         Lang.EN: "The analysis is already running",
         Lang.RU: "Анализ уже идёт",
     },
+    "outage.notice_note": {
+        Lang.EN: "Group {group}: power back by {time}",
+        Lang.RU: "Группа {group}: свет вернут к {time}",
+    },
     "outage.schedule_note": {
         Lang.EN: "{company} schedule, group {group}",
         Lang.RU: "График {company}, группа {group}",

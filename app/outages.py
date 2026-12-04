@@ -40,6 +40,7 @@ class Scope:
 
 class Kind:
     SCHEDULE = "schedule"
+    EMERGENCY = "emergency"
 
 
 class IntervalWhen:
@@ -65,6 +66,10 @@ GROUP_HEAD_RE = re.compile(
 BARE_GROUP_HEAD_RE = re.compile(r"^[^\w\d]{0,4}(\d{1,2}\.\d)(?![\d.:])")
 GROUP_NUMBER_RE = re.compile(r"\d{1,2}(?:\.\d{1,2})?")
 RANGE_RE = re.compile(r"(\d{1,2}):(\d{2})\s*[-–—]+\s*(\d{1,2}):(\d{2})")
+# "Відновлення планується до 17:00": when the power of a group notice is promised back.
+RESTORE_RE = re.compile(r"(?:відновл|восстановл|включ|увімкн|ввімкн)\w*[^\n]{0,40}?\bдо\s*(\d{1,2})[:.](\d{2})", re.I)
+# A group notice posted this long after a schedule outage of the group ended still tells about that outage.
+RESTORE_DELAY_MAX = timedelta(hours=3)
 # A post is a schedule when it gives time ranges for at least this many groups.
 SCHEDULE_MIN_GROUPS = 2
 DATE_NUM_RE = re.compile(r"(?<![\d:.])(\d{1,2})\.(\d{1,2})(?:\.(\d{2,4}))?(?![\d:])")
@@ -330,6 +335,63 @@ def parse_schedules(posts: list[dict], group: str, provider: str) -> list[dict]:
     return result
 
 
+def group_notices(posts: list[dict], group: str, provider: str, schedule: list[dict]) -> list[dict]:
+    """Outages of the group from notices that are not schedules: "Група 16.1 де ще немає відновлення, до 17:00".
+
+    The outage goes on from the schedule outage the notice came during or soon after (the power never came back),
+    otherwise from the post time, to the promised time.
+    """
+    if not group:
+        return []
+    number_re = re.compile(rf"(?<![\d.]){re.escape(group)}(?![\d])")
+    ranges = [(parse_local(o["start"]), parse_local(o["end"])) for o in schedule]
+    ranges = [(start, end if end > start else end + timedelta(days=1)) for start, end in ranges if start and end]
+    result = []
+    for post in posts:
+        text = post["full"]
+        restore = RESTORE_RE.search(text)
+        if not restore or schedule_ranges(text) or not GROUP_HEAD_RE.search(text) or not number_re.search(text):
+            continue
+        company = provider_of(text)
+        if provider and company and company != provider:
+            continue
+        posted = datetime.fromisoformat(post["posted_at"]).astimezone(settings.timezone).replace(second=0, microsecond=0)
+        hour, minute = int(restore.group(1)), int(restore.group(2))
+        if hour > 24 or minute > 59:
+            continue
+        end = posted.replace(hour=0, minute=0) + timedelta(hours=hour, minutes=minute)
+        if end <= posted:
+            end += timedelta(days=1)
+        start = max((s for s, e in ranges if s <= posted <= e + RESTORE_DELAY_MAX), default=posted)
+        result.append({
+            "start": start.strftime(LOCAL_FORMAT),
+            "end": end.strftime(LOCAL_FORMAT),
+            "scope": Scope.GROUP,
+            "kind": Kind.EMERGENCY,
+            "note": t("outage.notice_note", group=group, time=end.strftime("%H:%M")),
+            "link": post["link"],
+        })
+    return result
+
+
+def merge_schedule(outages: list[dict], schedule: list[dict], posts: dict[int, dict]) -> list[dict]:
+    """The AI outages with its schedule intervals replaced by the schedule read from the posts.
+
+    `posts` are the posts sent to the AI by number. A "schedule" interval the AI took from a post that is
+    not a schedule ("group 16.1, no power yet, back by 17:00") is a delay of the schedule: it is kept as an
+    emergency outage, otherwise the state would say the power is on.
+    """
+    result = list(schedule)
+    for o in outages:
+        if o.get("kind") != Kind.SCHEDULE:
+            result.append(o)
+            continue
+        post = posts.get(o.get("post"))
+        if post and not schedule_ranges(post["full"]):
+            result.append({**o, "kind": Kind.EMERGENCY})
+    return result
+
+
 def resolve_unaddressed(outages: list[dict]) -> list[dict]:
     """"Whoever has no power now" messages concern the user when their group schedule has an outage then.
 
@@ -413,10 +475,15 @@ async def _analyze_utility(telegram: TelegramService, llm: LLMService, utility: 
     if utility == Utility.POWER and not schedule and found_group:
         schedule = parse_schedules(posts, group_number(found_group), provider)
     outages = [o for o in answer.get("outages") or [] if isinstance(o, dict)]
-    if schedule:
-        outages = [o for o in outages if o.get("kind") != Kind.SCHEDULE] + schedule
-    outages = resolve_unaddressed(outages)
     by_number = {post["n"]: post for post in sent}
+    if schedule:
+        outages = merge_schedule(outages, schedule, by_number)
+    if utility == Utility.POWER:
+        # Group notices are read from the posts exactly: what the AI made of them is dropped.
+        notices = group_notices(posts, group_number(found_group), provider, schedule)
+        noticed = {o["link"] for o in notices}
+        outages = [o for o in outages if by_number.get(o.get("post"), {}).get("link") not in noticed] + notices
+    outages = resolve_unaddressed(outages)
     by_link = {post["link"]: post for post in posts}
     links = [by_number[n]["link"] for n in answer.get("source_posts") or [] if n in by_number]
     links += [by_number[o["post"]]["link"] for o in outages if o.get("post") in by_number]

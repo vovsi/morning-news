@@ -203,6 +203,8 @@ PROMPTS: dict[str, dict] = {
             "end — время восстановления; касаются ли они пользователя, проверят по графику его группы. "
             "Сообщение, что обесточен весь город, — это city. "
             "kind: schedule (по графику), emergency (аварийное или экстренное), planned (плановые работы). "
+            "Пост о том, что в его группе после графика ещё нет света («де ще немає відновлення», «відновлення до 17:00»), "
+            "— это emergency, scope group, end — обещанное время восстановления. "
             "note — до 12 слов по-русски. post — номер поста. "
             "Отключения на других улицах, в других районах и населённых пунктах не включай. "
             "Общее «діють екстрені відключення» без времени — не интервал: упомяни его в summary.\n"
@@ -236,7 +238,7 @@ PROMPTS: dict[str, dict] = {
         "user_group": "ГРУППА ОТКЛЮЧЕНИЙ, УКАЗАННАЯ ПОЛЬЗОВАТЕЛЕМ",
         "group_schedule": (
             "ГРАФИК ОТКЛЮЧЕНИЙ ЕГО ГРУППЫ (уже извлечён из постов: интервалы schedule не выписывай, "
-            "но учитывай график в summary)"
+            "но задержки восстановления после графика выписывай как emergency и учитывай график в summary)"
         ),
         "now": "СЕЙЧАС",
         "outage_posts": "ПОСТЫ",
@@ -422,6 +424,8 @@ PROMPTS: dict[str, dict] = {
             "(e.g. “consumers de-energized since 06:00, power back by 11:30”): always include these, start is since when "
             "there is no power, end is when it returns; whether they concern the user is checked against their group "
             "schedule. A message that the whole city is de-energized is city. kind: schedule, emergency, planned (planned works). "
+            "A post that their group still has no power after the schedule (“no restoration yet”, “back by 17:00”) "
+            "is emergency, scope group, end is the promised restoration time. "
             "note — up to 12 words in English. post — the post number. "
             "Don't include outages of other streets, districts or settlements. "
             "A general “emergency outages are in effect” with no time is not an interval: mention it in summary.\n"
@@ -454,7 +458,7 @@ PROMPTS: dict[str, dict] = {
         "user_group": "OUTAGE GROUP GIVEN BY THE USER",
         "group_schedule": (
             "OUTAGE SCHEDULE OF THEIR GROUP (already taken from the posts: don't write schedule intervals, "
-            "but take the schedule into account in summary)"
+            "but write delays of restoration after the schedule as emergency and take the schedule into account in summary)"
         ),
         "now": "NOW",
         "outage_posts": "POSTS",
