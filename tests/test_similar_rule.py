@@ -7,6 +7,7 @@ import pytest
 from app import db, main
 from app.db import Decision, DigestStatus, RuleKind, RuleState
 from app.llm import LLMService
+from app.rules import Verdict
 
 
 @pytest.fixture(autouse=True)
@@ -47,7 +48,11 @@ def test_similar_rule_none(answer):
     assert _similar(answer, RULES) is None
 
 
-def test_extend_and_undo_restore_rule_and_item():
+def test_extend_and_undo_restore_rule_and_item(monkeypatch):
+    async def fake_decide(text, channel_title, rules, profile):
+        return Verdict(matched_rule_ids=[rule["id"] for rule in rules])
+
+    monkeypatch.setattr(main.llm, "decide", fake_decide)
     rule_id = db.execute(
         "INSERT INTO filters(source_text, rule, created_at, kind, active, hits) VALUES(?, ?, ?, ?, ?, ?)",
         ("src", "Не показывать: рекламу", db.now_iso(), RuleKind.TYPE, RuleState.ACTIVE, 2),

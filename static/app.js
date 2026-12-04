@@ -500,8 +500,11 @@ function emptyState() {
 
 /* ---------------- feed: "Don't show similar" ---------------- */
 
-// similar: an existing rule on the same topic; texts: rule text per mode ("extend" it or create "new").
-const dislike = { itemId: null, kind: null, token: 0, similar: null, mode: "new", texts: {} };
+// diagnosis: why the item got into the feed (caught / relevance / missed);
+// similar: an existing rule on the same topic; texts: text per mode —
+// "profile" (a "doesn't concern me" line), "extend" the similar rule or create a "new" one; "hide" needs no text.
+const dislike = { itemId: null, kind: null, token: 0, diagnosis: null, similar: null, mode: "new", texts: {} };
+let refilterQueued = false;  // a fix was saved while the feed was being filtered: filter it again afterwards
 
 function findItem(id) {
   return state.current?.items.find(i => i.id === Number(id));
@@ -546,16 +549,37 @@ async function suggestRule() {
   try {
     const r = await api("POST", `/api/items/${dislike.itemId}/suggest_rule`, { kind: dislike.kind });
     if (token !== dislike.token) return;
+    const d = r.diagnosis;
+    dislike.diagnosis = d;
+    if (d?.cause === "caught") {
+      dislike.mode = "hide";
+      body.innerHTML = `
+        <div class="callout"><i data-lucide="info"></i><p>${esc(t("diag.caught"))}${d.rules.map(x => `<br><b>${esc(x.rule)}</b>`).join("")}</p></div>
+        <p class="muted">${esc(t("diag.caught_hint"))}</p>
+        <div class="row end">
+          <button class="btn" data-close><i data-lucide="x"></i>${esc(t("common.cancel"))}</button>
+          <button class="btn primary" id="rule-save"><i data-lucide="eye-off"></i><span>${esc(t("diag.hide"))}</span></button>
+        </div>`;
+      icons();
+      $("#rule-save").focus();
+      $("#rule-save").onclick = e => withBusy(e.currentTarget, saveRule);
+      return;
+    }
     dislike.similar = r.similar;
-    dislike.mode = r.similar ? "extend" : "new";
-    dislike.texts = { new: r.text, extend: r.similar?.extended };
-    const similar = r.similar ? `
-      <div class="callout"><i data-lucide="copy"></i><p>${esc(t("rule.similar_found"))}<br><b>${esc(r.similar.rule)}</b></p></div>
-      <div class="rule-modes">
-        <label><input type="radio" name="rule-mode" value="extend" checked> ${esc(t("rule.mode_extend"))}</label>
-        <label><input type="radio" name="rule-mode" value="new"> ${esc(t("rule.mode_new"))}</label>
+    dislike.texts = { profile: r.profile_note, new: r.text, extend: r.similar?.extended };
+    const modes = [r.profile_note && "profile", r.similar && "extend", "new"].filter(Boolean);
+    dislike.mode = modes[0];
+    let why = "";
+    if (d?.cause === "relevance" && d.rule) {
+      why = `<div class="callout"><i data-lucide="user-round"></i><p>${esc(t("diag.relevance"))}<br><b>${esc(d.rule.rule)}</b>`
+        + (d.reason ? `<br><span class="muted">${esc(t("diag.filter_reason", { reason: d.reason }))}</span>` : "") + `</p></div>`;
+    } else if (r.similar) {
+      why = `<div class="callout"><i data-lucide="copy"></i><p>${esc(t(d?.cause === "missed" ? "diag.missed_similar" : "rule.similar_found"))}<br><b>${esc(r.similar.rule)}</b></p></div>`;
+    }
+    const radios = modes.length > 1 ? `<div class="rule-modes">${modes.map((m, i) => `
+        <label><input type="radio" name="rule-mode" value="${m}"${i ? "" : " checked"}> ${esc(t(`rule.mode_${m}`))}</label>`).join("")}
       </div>` : "";
-    body.innerHTML = `${similar}
+    body.innerHTML = `${why}${radios}
       <p class="muted">${esc(t("rule.editable"))}</p>
       <textarea id="rule-text" rows="3">${esc(dislike.texts[dislike.mode])}</textarea>
       <div class="row end">
@@ -604,22 +628,58 @@ function animateOut(itemId) {
 }
 
 async function saveRule() {
-  const text = $("#rule-text").value.trim();
-  if (!text) { toast(t("rule.empty"), "error"); return; }
-  const itemId = dislike.itemId;
-  const extend_rule_id = dislike.mode === "extend" ? dislike.similar.id : null;
-  const r = await api("POST", "/api/filters/from_item", { item_id: itemId, kind: dislike.kind, text, extend_rule_id });
+  const itemId = dislike.itemId, mode = dislike.mode;
+  const text = mode === "hide" ? "" : $("#rule-text").value.trim();
+  if (mode !== "hide" && !text) { toast(t("rule.empty"), "error"); return; }
+  let r, done, undo;
+  if (mode === "hide") {
+    r = await api("POST", `/api/items/${itemId}/hide`, { rule_id: dislike.diagnosis.rule.id });
+    done = "diag.hidden_toast";
+    undo = { url: `/api/items/${itemId}/unhide`, body: {}, done: "diag.item_back" };
+  } else if (mode === "profile") {
+    r = await api("POST", `/api/items/${itemId}/not_relevant`, { rule_id: dislike.diagnosis.rule.id, note: text });
+    done = "diag.profile_toast";
+    undo = { url: `/api/items/${itemId}/unhide`, body: { previous_profile: r.previous_profile }, done: "diag.profile_undone" };
+  } else {
+    const extend_rule_id = mode === "extend" ? dislike.similar.id : null;
+    r = await api("POST", "/api/filters/from_item", { item_id: itemId, kind: dislike.kind, text, extend_rule_id });
+    done = extend_rule_id ? "rule.extended_toast" : "rule.hidden_toast";
+    undo = {
+      url: `/api/filters/${r.rule.id}/undo`, body: { item_id: itemId, previous_rule: r.previous_rule ?? null },
+      done: extend_rule_id ? "rule.extend_undone" : "rule.undone",
+    };
+  }
   closeRuleModal();
   await animateOut(itemId);
   await reloadCurrent();
-  toast(t(extend_rule_id ? "rule.extended_toast" : "rule.hidden_toast"), "success", {
+  toast(t(done), "success", {
     label: t("common.undo"),
     onClick: async () => {
-      await api("POST", `/api/filters/${r.rule.id}/undo`, { item_id: itemId, previous_rule: r.previous_rule ?? null });
+      await api("POST", undo.url, undo.body);
       await reloadCurrent();
-      toast(t(extend_rule_id ? "rule.extend_undone" : "rule.undone"));
+      toast(t(undo.done));
     },
   });
+  if (r.refined) toast(t("diag.refined", { rule: r.rule.rule }), "info");
+  if (r.caught === false) toast(t("diag.not_caught"), "error");
+  autoRefilter();
+}
+
+/* After a fix, check the rest of the feed against it: similar news disappear without another click. */
+async function autoRefilter() {
+  const id = state.current?.digest?.id;
+  const item_ids = (state.current?.items || []).filter(i => !i.hidden).map(i => i.id);
+  if (!id || !item_ids.length) return;
+  if (state.source) { refilterQueued = true; return; }
+  try {
+    await api("POST", `/api/digests/${id}/refilter`, { item_ids });
+    attachProgress();
+  } catch (e) {
+    refilterQueued = true;  // something is running: try again when it ends
+    const s = await refreshStatus();
+    if (s?.digest.running && !state.source) attachProgress();
+    else if (!s?.digest.running) { refilterQueued = false; toast(e.message, "error"); }
+  }
 }
 
 async function restoreItem(button) {
@@ -786,6 +846,10 @@ async function finishProgress(p) {
   await refreshStatus();
   await loadDigests();
   await loadDigest(p?.digest_id);
+  if (refilterQueued) {
+    refilterQueued = false;
+    autoRefilter();
+  }
 }
 
 /* ---------------- settings: telegram ---------------- */

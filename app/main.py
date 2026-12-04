@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import db
+from . import db, feedback
 from .config import settings
 from .db import ChannelState, Decision, DigestStatus, FastFilter, ItemRestored, RuleKind, RuleState, SettingKey
 from .digest import DigestError, DigestRunner, item_text, plain_text
@@ -111,6 +111,20 @@ class RuleFromItemIn(BaseModel):
     text: str
     # Extend this existing rule with `text` instead of creating a new one.
     extend_rule_id: int | None = None
+
+
+class HideItemIn(BaseModel):
+    rule_id: int
+
+
+class NotRelevantIn(BaseModel):
+    rule_id: int
+    note: str
+
+
+class UnhideItemIn(BaseModel):
+    # Put the profile back as it was before "not relevant" added a line to it.
+    previous_profile: str | None = None
 
 
 class UndoRuleIn(BaseModel):
@@ -385,14 +399,47 @@ def _set_item_decision(item: dict, decision: str, rule_id: int | None, reason: s
         )
 
 
-@app.post("/api/items/{item_id}/suggest_rule", summary="Ask LLM to formulate a rule for news like this one")
+def _active_rules() -> list[dict]:
+    return db.query("SELECT id, rule FROM filters WHERE active = ? ORDER BY id", (RuleState.ACTIVE,))
+
+
+async def _diagnose(item: dict, rules: list[dict], profile: str | None) -> feedback.Diagnosis | None:
+    """Why the item is in the feed; None if there are no rules or the LLM failed."""
+    if not rules:
+        return None
+    try:
+        verdict = await llm.decide(item_text(item), item["channel_title"], rules, profile)
+    except LLMError as e:
+        log.warning("diagnosis of item %s skipped: %s", item["id"], e)
+        return None
+    return feedback.diagnose(verdict, rules)
+
+
+@app.post("/api/items/{item_id}/suggest_rule", summary="Find out why the item is in the feed and suggest a fix")
 async def items_suggest_rule(item_id: int, body: SuggestRuleIn):
     _check_kind(body.kind)
     item = _get_item(item_id)
-    text = await llm.suggest_rule(
-        body.kind, item_text(item), item["channel_title"], db.get_setting(SettingKey.PROFILE),
-    )
-    rules = db.query("SELECT id, rule FROM filters WHERE active = ? ORDER BY id", (RuleState.ACTIVE,))
+    profile = db.get_setting(SettingKey.PROFILE)
+    rules = _active_rules()
+    diagnosis = await _diagnose(item, rules, profile)
+    cause = None
+    if diagnosis:
+        cause = {
+            "cause": diagnosis.cause,
+            "rule": next((r for r in rules if r["id"] == diagnosis.rule_id), None),
+            "rules": [r for r in rules if r["id"] in diagnosis.rule_ids],
+            "reason": diagnosis.reason,
+        }
+    if diagnosis and diagnosis.cause == feedback.Cause.CAUGHT:
+        # The rules already hide it: nothing to change, only hide it and filter the feed again.
+        return {"kind": body.kind, "text": None, "similar": None, "diagnosis": cause, "profile_note": None}
+    note = None
+    if diagnosis and diagnosis.cause == feedback.Cause.RELEVANCE:
+        try:
+            note = await llm.not_relevant_note(item_text(item), item["channel_title"], profile, diagnosis.reason)
+        except LLMError as e:
+            log.warning("profile note for item %s skipped: %s", item_id, e)
+    text = await llm.suggest_rule(body.kind, item_text(item), item["channel_title"], profile)
     similar = None
     try:
         found = await llm.similar_rule(text, rules)
@@ -402,7 +449,26 @@ async def items_suggest_rule(item_id: int, body: SuggestRuleIn):
     if found:
         rule_id, extended = found
         similar = {"id": rule_id, "rule": next(r["rule"] for r in rules if r["id"] == rule_id), "extended": extended}
-    return {"kind": body.kind, "text": text, "similar": similar}
+    return {"kind": body.kind, "text": text, "similar": similar, "diagnosis": cause, "profile_note": note}
+
+
+async def _make_rule_catch(item: dict, rule_id: int) -> tuple[bool, bool]:
+    """(caught, refined): check that the rule hides the item; if not, rewrite it once to cover the item."""
+    text, channel = item_text(item), item["channel_title"]
+    profile = db.get_setting(SettingKey.PROFILE)
+    try:
+        if await feedback.check(llm, text, channel, _active_rules(), profile, rule_id):
+            return True, False
+        refined = await llm.refine_rule(_get_rule(rule_id)["rule"], text, channel)
+        db.execute("UPDATE filters SET rule = ? WHERE id = ?", (refined, rule_id))
+        db.execute(
+            "UPDATE digest_items SET reason = ? WHERE rule_id = ? AND decision = ?",
+            (refined, rule_id, Decision.HIDE),
+        )
+        return await feedback.check(llm, text, channel, _active_rules(), profile, rule_id), True
+    except LLMError as e:
+        log.warning("rule %s not checked on item %s: %s", rule_id, item["id"], e)
+        return False, False
 
 
 @app.post("/api/items/{item_id}/summary", summary="Short LLM summary of a news item (cached)")
@@ -433,7 +499,11 @@ async def filters_from_item(body: RuleFromItemIn):
             "UPDATE digest_items SET reason = ? WHERE rule_id = ? AND decision = ?",
             (text, rule["id"], Decision.HIDE),
         )
-        return {"rule": _get_rule(rule["id"]), "item_id": item["id"], "previous_rule": rule["rule"]}
+        caught, refined = await _make_rule_catch(item, rule["id"])
+        return {
+            "rule": _get_rule(rule["id"]), "item_id": item["id"], "previous_rule": rule["rule"],
+            "caught": caught, "refined": refined,
+        }
     snippet = item_text(item)[:160]
     filter_id = db.execute(
         "INSERT INTO filters(source_text, rule, created_at, kind, source_channel, active, hits) "
@@ -449,7 +519,48 @@ async def filters_from_item(body: RuleFromItemIn):
         ),
     )
     _set_item_decision(item, Decision.HIDE, filter_id, text)
-    return {"rule": _get_rule(filter_id), "item_id": item["id"]}
+    caught, refined = await _make_rule_catch(item, filter_id)
+    return {"rule": _get_rule(filter_id), "item_id": item["id"], "caught": caught, "refined": refined}
+
+
+@app.post("/api/items/{item_id}/hide", summary="Hide an item by a rule that already covers it")
+async def items_hide(item_id: int, body: HideItemIn):
+    item = _get_item(item_id)
+    rule = _get_rule(body.rule_id)
+    _set_item_decision(item, Decision.HIDE, rule["id"], rule["rule"])
+    db.execute("UPDATE filters SET hits = hits + 1 WHERE id = ?", (rule["id"],))
+    return {"item_id": item_id, "rule": rule}
+
+
+@app.post("/api/items/{item_id}/not_relevant", summary="\"Doesn't concern me\": add a line to the profile, hide the item")
+async def items_not_relevant(item_id: int, body: NotRelevantIn):
+    note = body.note.strip()
+    if not note:
+        raise HTTPException(400, t("api.rule_empty"))
+    item = _get_item(item_id)
+    rule = _get_rule(body.rule_id)
+    previous = db.get_setting(SettingKey.PROFILE) or ""
+    profile = f"{previous.rstrip()}\n{note}".strip()
+    db.set_setting(SettingKey.PROFILE, profile)
+    _set_item_decision(item, Decision.HIDE, rule["id"], rule["rule"])
+    db.execute("UPDATE filters SET hits = hits + 1 WHERE id = ?", (rule["id"],))
+    try:
+        caught = await feedback.check(llm, item_text(item), item["channel_title"], _active_rules(), profile, rule["id"])
+    except LLMError as e:
+        log.warning("profile note not checked on item %s: %s", item_id, e)
+        caught = False
+    return {"item_id": item_id, "rule": rule, "previous_profile": previous, "caught": caught}
+
+
+@app.post("/api/items/{item_id}/unhide", summary="Undo \"hide\" / \"doesn't concern me\": bring the item back")
+async def items_unhide(item_id: int, body: UnhideItemIn):
+    item = _get_item(item_id)
+    if item["rule_id"] is not None and item["decision"] == Decision.HIDE:
+        db.execute("UPDATE filters SET hits = MAX(hits - 1, 0) WHERE id = ?", (item["rule_id"],))
+    _set_item_decision(item, Decision.SHOW, None, None)
+    if body.previous_profile is not None:
+        db.set_setting(SettingKey.PROFILE, body.previous_profile.strip() or None)
+    return {"ok": True}
 
 
 @app.post("/api/filters/{filter_id}/undo", summary="Undo a just created rule and bring its item back")

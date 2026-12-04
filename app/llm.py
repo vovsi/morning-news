@@ -138,7 +138,23 @@ PROMPTS: dict[str, dict] = {
             RuleKind.TYPE: "Скрывать такой ТИП/ФОРМАТ новостей (реклама, розыгрыш, опрос, анонс, подборка, "
                            "гороскоп, поздравление и т.п.), независимо от темы.",
         },
+        "refine": (
+            "Ты уточняешь правило фильтра новостной ленты. Пользователь хочет скрывать новость ниже, "
+            "но правило на ней не сработало. Перепиши правило так, чтобы оно явно покрывало эту новость и похожие: "
+            "начинается с «Не показывать:», до 35 слов, сохраняет все темы, примеры и исключения исходного правила "
+            "и добавляет в скобках короткое обобщённое описание такой новости (категорию, без конкретного события). "
+            "Ответь только текстом правила, без кавычек."
+        ),
+        "not_relevant": (
+            "Фильтр новостной ленты решил, что новость ниже касается пользователя лично, и поэтому показал её, "
+            "хотя она подпадает под правило скрытия. Пользователь говорит, что эта новость его НЕ касается. "
+            "Напиши ОДНУ строку для его профиля: начинается с «Меня лично не касаются:», до 20 слов, обобщённо "
+            "описывает такие новости (категорию, без конкретного события) и чем они отличаются от того, что его "
+            "действительно касается. Не противоречь сведениям о пользователе. Ответь только текстом строки, без кавычек."
+        ),
         "what_to_hide": "ЧТО СКРЫВАТЬ",
+        "rule": "ПРАВИЛО",
+        "filter_reason": "ПОЧЕМУ ФИЛЬТР ПОКАЗАЛ НОВОСТЬ",
         "rules": "ПРАВИЛА",
         "new_rule": "НОВОЕ ПРАВИЛО",
         "about_user": "О ПОЛЬЗОВАТЕЛЕ",
@@ -259,7 +275,24 @@ PROMPTS: dict[str, dict] = {
             RuleKind.TYPE: "Hide this TYPE/FORMAT of news (ads, giveaways, polls, announcements, roundups, "
                            "horoscopes, greetings, etc.), regardless of the topic.",
         },
+        "refine": (
+            "You refine a news feed filter rule. The user wants to hide the post below, "
+            "but the rule didn't catch it. Rewrite the rule so it clearly covers this post and similar ones: "
+            "it starts with “Don't show:”, is up to 35 words, keeps all topics, examples and exceptions of the "
+            "original rule and adds in parentheses a short general description of such a post (a category, "
+            "not a specific event). Reply with the rule text only, without quotes."
+        ),
+        "not_relevant": (
+            "A news feed filter decided that the post below concerns the user personally and showed it, "
+            "although it falls under a hiding rule. The user says this post does NOT concern them. "
+            "Write ONE line for their profile: it starts with “Doesn't concern me personally:”, is up to 20 words, "
+            "describes such posts in general (a category, not a specific event) and how they differ from what "
+            "really concerns the user. Don't contradict the information about the user. "
+            "Reply with the line only, without quotes."
+        ),
         "what_to_hide": "WHAT TO HIDE",
+        "rule": "RULE",
+        "filter_reason": "WHY THE FILTER SHOWED THE POST",
         "rules": "RULES",
         "new_rule": "NEW RULE",
         "about_user": "ABOUT THE USER",
@@ -547,6 +580,35 @@ class LLMService:
         if not rule:
             raise LLMError(t("llm.empty"))
         return rule
+
+    async def refine_rule(self, rule: str, text: str, channel_title: str) -> str:
+        """The rule rewritten to clearly cover a post it failed to catch."""
+        p = _prompts()
+        refined = await _shrinking(
+            text, settings.llm_max_post_chars,
+            lambda post: self.chat(p["refine"], f"{p['rule']}: {rule}\n\n{_post_block(post or p['no_text'], channel_title)}"),
+        )
+        refined = refined.strip().strip(QUOTES).strip()
+        if not refined:
+            raise LLMError(t("llm.empty"))
+        return refined
+
+    async def not_relevant_note(self, text: str, channel_title: str, profile: str | None, reason: str) -> str:
+        """A profile line telling the filter that news like this doesn't concern the user."""
+        p = _prompts()
+
+        async def ask(post: str) -> str:
+            user = (
+                f"{_profile_block(profile)}"
+                f"{p['filter_reason']}: {reason or '-'}\n\n"
+                f"{_post_block(post or p['no_text'], channel_title)}"
+            )
+            return await self.chat(p["not_relevant"], user)
+
+        note = (await _shrinking(text, settings.llm_max_post_chars, ask)).strip().strip(QUOTES).strip()
+        if not note:
+            raise LLMError(t("llm.empty"))
+        return note
 
     async def summarize_post(self, text: str, channel_title: str) -> str:
         """Short summary of a post strictly from its own text."""
