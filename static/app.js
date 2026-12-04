@@ -1340,7 +1340,7 @@ function outageCard(utility, part, report) {
       ${part.summary ? `<p>${esc(part.summary)}</p>` : ""}
       ${part.sources.map(s => `<a href="${esc(s.link)}" target="_blank" rel="noopener noreferrer">${esc(s.channel)} · ${esc(s.time)}</a>`).join("")}
     </details>` : "";
-  return `<div class="card outage-card state-${off ? "off" : "on"}">
+  return `<div class="card outage-card util-${utility} state-${off ? "off" : "on"}">
     <div class="outage-head">
       <div class="outage-icon"><i data-lucide="${off ? offIcon : onIcon}"></i></div>
       <div class="grow">
