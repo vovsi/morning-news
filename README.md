@@ -103,6 +103,8 @@ The **Outages** tab shows whether there is power and water at your address now a
 - Group schedules (“Група 3.1 / 06:00 — 10:30; …”) are read from the posts by the app itself, so the times are exact.
   If the channels publish schedules of several companies with the same group numbers, enter the group with the company
   (`DTEK 3.1`). The group can be looked up by address on the power company's website.
+- Messages without addresses or groups (“consumers de-energized since 06:00, power back by 11:30”) concern you only if
+  your group's schedule has an outage at that time (±30 minutes): then they count as your group's outage, otherwise they are dropped.
 - The state (on / off, back at …, next outage) is recalculated from the outages found every time the page is opened,
   so it stays right as time goes by. An outage with no known end counts as going on for 12 hours.
 

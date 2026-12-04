@@ -32,6 +32,16 @@ class OutageState:
     UNKNOWN = "unknown"  # no channels, no posts or the analysis failed
 
 
+class Scope:
+    GROUP = "group"
+    CITY = "city"
+    UNADDRESSED = "unaddressed"
+
+
+class Kind:
+    SCHEDULE = "schedule"
+
+
 class IntervalWhen:
     PAST = "past"
     NOW = "now"
@@ -51,6 +61,8 @@ GROUP_HEAD_RE = re.compile(
     r"\s*[№#]?\s*(\d{1,2}(?:\.\d{1,2})?)(?![\d.])",
     re.I,
 )
+# "16.1 — Світла немає: …": a line starting with the group number (one digit after the dot, so "04.12" is no group).
+BARE_GROUP_HEAD_RE = re.compile(r"^[^\w\d]{0,4}(\d{1,2}\.\d)(?![\d.:])")
 GROUP_NUMBER_RE = re.compile(r"\d{1,2}(?:\.\d{1,2})?")
 RANGE_RE = re.compile(r"(\d{1,2}):(\d{2})\s*[-–—]+\s*(\d{1,2}):(\d{2})")
 # A post is a schedule when it gives time ranges for at least this many groups.
@@ -74,6 +86,8 @@ PROVIDERS = {"ДТЕК": re.compile(r"дтек|dtek", re.I), "ЦЕК": re.compil
 SCHEDULE_HEAD_LINES = 4
 TIME_RE = re.compile(r"(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})")
 LOCAL_FORMAT = "%Y-%m-%d %H:%M"
+# "Whoever has no power since 06:00+-": how far its start may be from the group's schedule outage.
+UNADDRESSED_TOLERANCE = timedelta(minutes=30)
 # An outage with no known end counts as going on for this long after it started.
 OPEN_OUTAGE_MAX = timedelta(hours=12)
 # A line found in this many posts of one channel is its footer (bot links, "subscribe"): dropped.
@@ -126,7 +140,7 @@ def parse_intervals(raw: list | None) -> list[Interval]:
         result.append(Interval(
             start=start,
             end=end,
-            scope=row.get("scope") if row.get("scope") in OUTAGE_SCOPES else OUTAGE_SCOPES[-1],
+            scope=row.get("scope") if row.get("scope") in OUTAGE_SCOPES else Scope.CITY,
             kind=row.get("kind") if row.get("kind") in OUTAGE_KINDS else OUTAGE_KINDS[0],
             note=str(row.get("note") or "").strip(),
             post=post if isinstance(post, int) else None,
@@ -193,6 +207,7 @@ def utility_view(part: dict | None, now: datetime) -> dict:
     if part.get("error") or not part.get("posts"):
         return {**view, "state": OutageState.UNKNOWN, "outages": []}
     intervals = parse_intervals(part.get("outages"))
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
     view["outages"] = [
         {
             "start": i.start.isoformat(),
@@ -204,6 +219,7 @@ def utility_view(part: dict | None, now: datetime) -> dict:
             "when": _when(i, now),
         }
         for i in intervals
+        if i.end is None or i.end > today  # yesterday's schedule says nothing about now
     ]
     return {**view, **current_state(intervals, now)}
 
@@ -254,7 +270,7 @@ def schedule_ranges(text: str) -> dict[str, list[tuple[str, str]]]:
     groups: dict[str, list[tuple[str, str]]] = {}
     current = None
     for line in text.splitlines():
-        head = GROUP_HEAD_RE.search(line)
+        head = GROUP_HEAD_RE.search(line) or BARE_GROUP_HEAD_RE.search(line)
         if head:
             current = head.group(1)
             line = line[head.end():]
@@ -298,11 +314,36 @@ def parse_schedules(posts: list[dict], group: str, provider: str) -> list[dict]:
             result.append({
                 "start": f"{day} {start}",
                 "end": f"{day} {end}",
-                "scope": "group",
-                "kind": "schedule",
+                "scope": Scope.GROUP,
+                "kind": Kind.SCHEDULE,
                 "note": t("outage.schedule_note", company=company, group=group).strip(),
                 "link": schedule["post"]["link"],
             })
+    return result
+
+
+def resolve_unaddressed(outages: list[dict]) -> list[dict]:
+    """"Whoever has no power now" messages concern the user when their group schedule has an outage then.
+
+    Such a message is kept as the group's outage if a schedule outage of the group covers its start
+    (UNADDRESSED_TOLERANCE either way: these times are approximate), otherwise it is dropped.
+    """
+    schedule = [
+        (start, end)
+        for o in outages
+        if o.get("kind") == Kind.SCHEDULE and o.get("scope") == Scope.GROUP
+        for start, end in [(parse_local(o.get("start")), parse_local(o.get("end")))]
+        if start and end
+    ]
+    schedule = [(start, end if end > start else end + timedelta(days=1)) for start, end in schedule]
+    result = []
+    for o in outages:
+        if o.get("scope") != Scope.UNADDRESSED:
+            result.append(o)
+            continue
+        start = parse_local(o.get("start"))
+        if start and any(s - UNADDRESSED_TOLERANCE <= start < e + UNADDRESSED_TOLERANCE for s, e in schedule):
+            result.append({**o, "scope": Scope.GROUP})
     return result
 
 
@@ -365,7 +406,8 @@ async def _analyze_utility(telegram: TelegramService, llm: LLMService, utility: 
         schedule = parse_schedules(posts, group_number(found_group), provider)
     outages = [o for o in answer.get("outages") or [] if isinstance(o, dict)]
     if schedule:
-        outages = [o for o in outages if o.get("kind") != "schedule"] + schedule
+        outages = [o for o in outages if o.get("kind") != Kind.SCHEDULE] + schedule
+    outages = resolve_unaddressed(outages)
     by_number = {post["n"]: post for post in sent}
     by_link = {post["link"]: post for post in posts}
     links = [by_number[n]["link"] for n in answer.get("source_posts") or [] if n in by_number]

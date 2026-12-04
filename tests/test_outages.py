@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from app.config import settings
 from app.outages import (
     OPEN_OUTAGE_MAX, IntervalWhen, OutageState, current_state, group_number, parse_intervals, parse_local,
-    parse_schedules, provider_of, schedule_ranges, strip_footers, utility_view,
+    parse_schedules, provider_of, resolve_unaddressed, schedule_ranges, strip_footers, utility_view,
 )
 
 TZ = settings.timezone
@@ -154,3 +154,32 @@ def test_single_group_notice_is_not_a_schedule():
     assert schedule_ranges(notice) == {}
     assert group_number("ДТЕК 3.1") == "3.1"
     assert provider_of("ДТЕК 3.1") == "ДТЕК"
+
+
+def test_bare_group_number_schedule():
+    text = ("Графік на 05.12\n15.1 — Світла немає: 00:00–01:30, 04:00–10:30\n"
+            "16.1 — Світла немає: 00:00–01:30, 04:00–10:30, 13:00–16:30, 22:00–24:00\n")
+    assert schedule_ranges(text)["16.1"] == [("00:00", "01:30"), ("04:00", "10:30"), ("13:00", "16:30"), ("22:00", "24:00")]
+    assert "05.1" not in schedule_ranges(text)
+
+
+def test_unaddressed_message_concerns_the_user_only_during_their_group_outage():
+    schedule = outage("2026-12-04 06:00", "2026-12-04 10:30")
+    mine = outage("2026-12-04 06:10", "2026-12-04 11:30", scope="unaddressed", kind="emergency", post=2)
+    others = outage("2026-12-04 12:00", "2026-12-04 15:00", scope="unaddressed", kind="emergency", post=3)
+    resolved = resolve_unaddressed([schedule, mine, others])
+    assert [(o["post"], o["scope"]) for o in resolved] == [(1, "group"), (2, "group")]
+    # Back to back with the schedule: power is expected back when the emergency outage ends.
+    assert current_state(parse_intervals(resolved), at(10, 45))["expected_on"] == at(11, 30).isoformat()
+
+
+def test_unaddressed_message_without_schedule_is_dropped():
+    assert resolve_unaddressed([outage("2026-12-04 06:00", "2026-12-04 11:30", scope="unaddressed")]) == []
+
+
+def test_view_skips_outages_that_ended_before_today():
+    part = {"configured": True, "posts": 1, "outages": [
+        outage("2026-12-03 22:00", "2026-12-04 00:00"),
+        outage("2026-12-04 07:00", "2026-12-04 13:30"),
+    ]}
+    assert [o["start"] for o in utility_view(part, at(8))["outages"]] == [at(7).isoformat()]

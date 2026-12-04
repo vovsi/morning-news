@@ -181,7 +181,11 @@ PROMPTS: dict[str, dict] = {
             "нет даты — это дата, на которую он объявлен, иначе дата поста; если не сказано, с какого времени нет света, "
             "start — время поста. end — пустая строка, если время "
             "включения неизвестно. Если более поздний пост сообщает о включении или переносе времени — исправь end. "
-            "scope: address (его дом), street (его улица), group (его группа), district (его район), city (весь город). "
+            "scope: address (его дом), street (его улица), group (его группа), district (его район), city (весь город), "
+            "unaddressed — сообщение без адресов и групп для тех, у кого сейчас нет света (например, «споживачі, які "
+            "знеструмлені з 06:00, відновлення до 11:30»): такие включай всегда, start — с какого времени нет света, "
+            "end — время восстановления; касаются ли они пользователя, проверят по графику его группы. "
+            "Сообщение, что обесточен весь город, — это city. "
             "kind: schedule (по графику), emergency (аварийное или экстренное), planned (плановые работы). "
             "note — до 12 слов по-русски. post — номер поста. "
             "Отключения на других улицах, в других районах и населённых пунктах не включай. "
@@ -382,7 +386,10 @@ PROMPTS: dict[str, dict] = {
             "no power, start is the post time. end is an empty string if the "
             "time power returns is unknown. If a later post says power is back or the time moved, fix end. "
             "scope: address (their house), street (their street), group (their group), district (their district), "
-            "city (the whole city). kind: schedule, emergency, planned (planned works). "
+            "city (the whole city), unaddressed — a message with no addresses or groups for those who have no power now "
+            "(e.g. “consumers de-energized since 06:00, power back by 11:30”): always include these, start is since when "
+            "there is no power, end is when it returns; whether they concern the user is checked against their group "
+            "schedule. A message that the whole city is de-energized is city. kind: schedule, emergency, planned (planned works). "
             "note — up to 12 words in English. post — the post number. "
             "Don't include outages of other streets, districts or settlements. "
             "A general “emergency outages are in effect” with no time is not an interval: mention it in summary.\n"
@@ -506,7 +513,9 @@ DECISION_FAST_SCHEMA = {
 }
 
 
-OUTAGE_SCOPES = ("address", "street", "group", "district", "city")
+# Most specific first. "unaddressed" ("whoever has no power now") is kept only if the user's group schedule
+# has an outage at that time, and then becomes "group".
+OUTAGE_SCOPES = ("address", "street", "group", "district", "city", "unaddressed")
 OUTAGE_KINDS = ("schedule", "emergency", "planned")
 OUTAGE_SCHEMA = {
     "type": "object",
