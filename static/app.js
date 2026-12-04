@@ -162,6 +162,13 @@ function showView(view, panel) {
   else history.replaceState(null, "", "#feed");
 }
 
+// The logo and the "Feed" tab open the feed with a full page reload.
+function reloadFeed(e) {
+  e?.preventDefault();
+  history.replaceState(null, "", "#feed");
+  location.reload();
+}
+
 function showPanel(panel) {
   $$(".side-tab").forEach(t => t.classList.toggle("active", t.dataset.panel === panel));
   $$(".panel").forEach(p => p.classList.toggle("hidden", p.id !== `panel-${panel}`));
@@ -1439,7 +1446,8 @@ function bindOutages() {
 /* ---------------- init ---------------- */
 
 function bind() {
-  $$(".tab").forEach(t => t.onclick = () => showView(t.dataset.view));
+  $$(".tab").forEach(t => t.onclick = () => t.dataset.view === "feed" ? reloadFeed() : showView(t.dataset.view));
+  $(".brand").onclick = reloadFeed;
   $$(".side-tab").forEach(t => t.onclick = () => showPanel(t.dataset.panel));
   $("#btn-build").onclick = buildDigest;
   $("#btn-reset").onclick = e => resetDigests(e.currentTarget);
