@@ -437,7 +437,7 @@ textarea { resize: vertical; }
 .outage-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
 .outage-card { --state: var(--muted); display: flex; flex-direction: column; gap: 14px; }
 .outage-card.state-on { --state: var(--ok); }
-.outage-card.util-power.state-on { --state: #ca8a04; }
+.outage-card.util-power.state-on { --state: #eab308; }
 .outage-card.util-water.state-on { --state: #0ea5e9; }
 .outage-card.state-off { --state: var(--danger); }
 .outage-card > p, .outage-card > .callout { margin: 0; }
