@@ -247,8 +247,16 @@ def group_number(text: str | None) -> str:
 
 
 def _schedule_date(text: str, posted: datetime) -> datetime:
-    """Day a schedule is for: the date in its heading, "tomorrow", else the day it was posted."""
-    head = "\n".join(text.splitlines()[:SCHEDULE_HEAD_LINES])
+    """Day a schedule is for: the date in its heading, "tomorrow", else the day it was posted.
+
+    The heading ends at the first group line: "Група 1.1" is a group, not 1 January.
+    """
+    lines = []
+    for line in text.splitlines()[:SCHEDULE_HEAD_LINES]:
+        if GROUP_HEAD_RE.search(line) or BARE_GROUP_HEAD_RE.search(line):
+            break
+        lines.append(line)
+    head = "\n".join(lines)
     day = month = None
     if match := DATE_WORD_RE.search(head):
         day, month = int(match.group(1)), MONTHS[match.group(2).lower()]

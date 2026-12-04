@@ -149,6 +149,12 @@ def test_newest_schedule_of_a_day_wins():
     assert [(i["start"], i["end"]) for i in found] == [("2026-12-05 08:00", "2026-12-05 09:00")]
 
 
+def test_schedule_without_date_is_for_the_day_posted():
+    changes = DTEK.replace("Графік ДТЕК на 05.12", "Зміни Графіку ДТЕК")
+    found = parse_schedules([post(changes, "2026-12-04T10:39:00+02:00")], "3.1", "")
+    assert [i["start"] for i in found] == ["2026-12-04 06:00", "2026-12-04 13:00", "2026-12-04 22:00"]
+
+
 def test_single_group_notice_is_not_a_schedule():
     notice = "По групі 13.1 споживачі де зараз відключення\nВідновлення планується до 13:00"
     assert schedule_ranges(notice) == {}
