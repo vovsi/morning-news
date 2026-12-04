@@ -1,7 +1,7 @@
 """Pure rule logic: parsing the LLM verdict and deciding whether a news item is hidden."""
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .db import Decision
 
@@ -9,6 +9,14 @@ JSON_RE = re.compile(r"\{.*\}", re.S)
 
 RELEVANCE_MIN = 0
 RELEVANCE_MAX = 10
+# Highest relevance a verdict keeps when the user's place is not actually named in the post.
+UNFOUNDED_RELEVANCE_MAX = 3
+
+WORD_RE = re.compile(r"[^\W\d_]+")
+MENTION_MIN_WORD = 4  # shorter words ("на", "вул") are not checked
+MENTION_STEM = 5      # words match by their beginning: endings differ between cases and languages
+# Ukrainian and Russian spell the same names with different i/e letters (Дніпро / Днепр).
+_FOLD = str.maketrans("іїиыєё", "ееееее")
 
 
 class VerdictError(ValueError):
@@ -20,6 +28,7 @@ class Verdict:
     matched_rule_ids: list[int] = field(default_factory=list)
     personal_relevance: int = RELEVANCE_MIN
     reason: str = ""
+    user_mention: str = ""  # the model's quote of the post naming the user's place, company or family
 
 
 @dataclass(frozen=True)
@@ -62,7 +71,32 @@ def parse_verdict(raw: str) -> Verdict:
         matched_rule_ids=list(dict.fromkeys(ids)),
         personal_relevance=relevance,
         reason=str(data.get("reason") or "").strip(),
+        user_mention=str(data.get("user_mention") or "").strip(),
     )
+
+
+def _stems(text: str) -> list[str]:
+    words = WORD_RE.findall(text.lower().translate(_FOLD))
+    return [w[:MENTION_STEM] for w in words if len(w) >= MENTION_MIN_WORD]
+
+
+def mention_in_text(mention: str, text: str) -> bool:
+    """Every significant word of the quoted mention occurs in the post (by its beginning)."""
+    quoted = _stems(mention)
+    if not quoted:
+        return False
+    present = set(_stems(text))
+    return all(stem in present for stem in quoted)
+
+
+def ground_relevance(verdict: Verdict, text: str) -> Verdict:
+    """Cap the relevance when the model's quote of the user's place is not in the post.
+
+    Small models attribute the user's street to any news of their city; the quote check catches it.
+    """
+    if verdict.personal_relevance <= UNFOUNDED_RELEVANCE_MAX or mention_in_text(verdict.user_mention, text):
+        return verdict
+    return replace(verdict, personal_relevance=UNFOUNDED_RELEVANCE_MAX)
 
 
 def resolve_decision(

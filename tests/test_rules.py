@@ -3,7 +3,9 @@ import pytest
 
 from app.config import settings
 from app.db import Decision
-from app.rules import VerdictError, parse_verdict, resolve_decision
+from app.rules import (
+    UNFOUNDED_RELEVANCE_MAX, Verdict, VerdictError, ground_relevance, mention_in_text, parse_verdict, resolve_decision,
+)
 
 THRESHOLD = settings.personal_relevance_threshold
 RULE_FIRES = 3
@@ -65,3 +67,45 @@ def test_parse_valid_verdict_with_noise():
 def test_parse_rejects_malformed(raw):
     with pytest.raises(VerdictError):
         parse_verdict(raw)
+
+
+# ---------- grounding the relevance in the post text ----------
+
+SCHEDULE = "ГРАФІК ДТЕК ВІДКЛЮЧЕНЬ ДЛЯ ДНІПРОПЕТРОВЩИНИ\n1.1 — Світла немає: 10:00–16:30"
+MY_STREET = "Завтра не буде води на проспекті Шевченка, будинки 50-70."
+OTHER_STREET = "Завтра не буде води на вулиці Яворницького, будинки 10-20."
+
+
+def _verdict(mention: str, relevance: int = 10) -> Verdict:
+    return Verdict(matched_rule_ids=[RULE_FIRES], personal_relevance=relevance, user_mention=mention)
+
+
+def test_quote_from_the_post_keeps_relevance():
+    v = ground_relevance(_verdict("проспекті Шевченка"), MY_STREET)
+    assert v.personal_relevance == 10
+
+
+def test_quote_in_other_language_or_case_still_matches():
+    assert mention_in_text("проспект Шевченко", MY_STREET)
+    assert mention_in_text("ДНЕПР", "Дніпро, лівобережна частина: перепади напруги")
+
+
+@pytest.mark.parametrize("mention, text", [
+    ("проспект Шевченко", SCHEDULE),      # invented: not in the post
+    ("проспект Шевченко", OTHER_STREET),  # the user's street put into news about another street
+    ("", SCHEDULE),                           # no quote
+])
+def test_unfounded_relevance_is_capped(mention, text):
+    v = ground_relevance(_verdict(mention), text)
+    assert v.personal_relevance == UNFOUNDED_RELEVANCE_MAX
+    assert resolve_decision(v.matched_rule_ids, v.personal_relevance, ACTIVE, THRESHOLD).decision == Decision.HIDE
+
+
+def test_low_relevance_is_left_alone():
+    v = ground_relevance(_verdict("", relevance=2), SCHEDULE)
+    assert v.personal_relevance == 2
+
+
+def test_parse_reads_user_mention():
+    v = parse_verdict('{"matched_rule_ids": [], "personal_relevance": 9, "user_mention": " вул. Січова "}')
+    assert v.user_mention == "вул. Січова"

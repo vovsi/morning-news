@@ -13,7 +13,9 @@ from . import db
 from .config import settings
 from .db import FastFilter, RuleKind, SettingKey
 from .i18n import Lang, get_lang, t
-from .rules import JSON_RE, RELEVANCE_MAX, RELEVANCE_MIN, Verdict, VerdictError, parse_verdict
+from .rules import (
+    JSON_RE, RELEVANCE_MAX, RELEVANCE_MIN, Verdict, VerdictError, ground_relevance, parse_verdict,
+)
 
 log = logging.getLogger("morning-news.llm")
 
@@ -49,10 +51,14 @@ PROMPTS: dict[str, dict] = {
             "Выше 3 — только если в тексте новости прямо названы его улица, район, дом, компания или близкие. "
             "Новость про весь город или область (графики отключений по группам и очередям, общие объявления) "
             "без упоминания его улицы или района — не выше 3. Другая улица или район того же города — "
-            "это НЕ его адрес: не выше 3. Не додумывай, что новость касается его адреса, "
+            "это НЕ его адрес: не выше 3. Не додумывай, что новость касается его адреса, и не приписывай новости его улицу, "
+            "если её нет в тексте; часть города (правый/левый берег, район) совпадает с ним, только если "
+            "это прямо следует из сведений о нём, "
             "и не применяй исключения правил «мой район / моя улица», если их нет в тексте.\n"
-            "Ответь строго JSON: {\"reason\": \"краткое объяснение на русском, до 15 слов: какие улицы и районы "
-            "названы в новости\", \"matched_rule_ids\": [номера], \"personal_relevance\": число 0-10}."
+            "Ответь строго JSON: {\"reason\": \"до 15 слов на русском: сначала места, дословно названные в тексте новости "
+            "(улицы, районы, берег), или «места не названы», затем вывод\", "
+            "\"user_mention\": \"дословная цитата из текста новости на языке оригинала, где названы его улица, район, "
+            "компания или близкие; если их нет в тексте — пустая строка\", \"matched_rule_ids\": [номера], \"personal_relevance\": число 0-10}."
         ),
         "decision_fast": (
             "Фильтр новостей. Правила [номер] — что скрывать, с исключениями. "
@@ -60,7 +66,9 @@ PROMPTS: dict[str, dict] = {
             "personal_relevance 0–10 — насколько новость касается пользователя лично по сведениям о нём "
             "(0 — не касается или сведений нет). Выше 3 — только если в тексте прямо названы его улица, район, "
             "дом или компания; другая улица того же города — не его адрес; новости про весь город или область (графики по группам/очередям) — не выше 3. "
-            "Ответ строго JSON: {\"matched_rule_ids\": [номера], \"personal_relevance\": число}."
+            "user_mention — дословная цитата из текста, где названы его улица, район или компания, иначе \"\". "
+            "Ответ строго JSON: {\"user_mention\": \"цитата\", \"matched_rule_ids\": [номера], "
+            "\"personal_relevance\": число}."
         ),
         "suggest": (
             "Ты помогаешь настроить фильтр новостной ленты из Telegram-каналов. Пользователь нажал "
@@ -161,10 +169,14 @@ PROMPTS: dict[str, dict] = {
             "Above 3 only if the post explicitly names their street, district, house, company or family. "
             "News about the whole city or region (outage schedules by groups or queues, general announcements) "
             "that doesn't name their street or district — 3 at most. Another street or district of the same city "
-            "is NOT their address: 3 at most. Don't assume the post concerns their address, "
+            "is NOT their address: 3 at most. Don't assume the post concerns their address and don't attribute their street to the post "
+            "unless it is in the text; a part of the city (right/left bank, district) matches them only if "
+            "the information about them says so, "
             "and don't apply “my district / my street” rule exceptions unless the post names them.\n"
-            "Reply strictly with JSON: {\"reason\": \"short explanation in English, up to 15 words: which streets "
-            "and districts the post names\", \"matched_rule_ids\": [numbers], \"personal_relevance\": number 0-10}."
+            "Reply strictly with JSON: {\"reason\": \"up to 15 words in English: first the places the post literally "
+            "names (streets, districts, river bank), or “no places named”, then the conclusion\", "
+            "\"user_mention\": \"a literal quote of the post in its original language naming their street, district, "
+            "company or family; an empty string if the post doesn't name them\", \"matched_rule_ids\": [numbers], \"personal_relevance\": number 0-10}."
         ),
         "decision_fast": (
             "News filter. Rules [number] say what to hide, with exceptions. "
@@ -174,7 +186,9 @@ PROMPTS: dict[str, dict] = {
             "explicitly names their street, district, house or company; another street of the same city is not "
             "their address; news about the whole city or region "
             "(schedules by groups/queues) — 3 at most. "
-            "Reply strictly with JSON: {\"matched_rule_ids\": [numbers], \"personal_relevance\": number}."
+            "user_mention — a literal quote of the post naming their street, district or company, else \"\". "
+            "Reply strictly with JSON: {\"user_mention\": \"quote\", \"matched_rule_ids\": [numbers], "
+            "\"personal_relevance\": number}."
         ),
         "suggest": (
             "You help set up a filter for a news feed built from Telegram channels. The user pressed "
@@ -287,10 +301,11 @@ DECISION_SCHEMA = {
     # The reason goes first: the model explains before it scores, which keeps the score honest.
     "properties": {
         "reason": {"type": "string"},
+        "user_mention": {"type": "string"},
         "matched_rule_ids": {"type": "array", "items": {"type": "integer"}},
         "personal_relevance": {"type": "integer", "minimum": RELEVANCE_MIN, "maximum": RELEVANCE_MAX},
     },
-    "required": ["reason", "matched_rule_ids", "personal_relevance"],
+    "required": ["reason", "user_mention", "matched_rule_ids", "personal_relevance"],
     "additionalProperties": False,
 }
 
@@ -327,10 +342,11 @@ SIMILAR_SCHEMA = {
 DECISION_FAST_SCHEMA = {
     "type": "object",
     "properties": {
+        "user_mention": DECISION_SCHEMA["properties"]["user_mention"],
         "matched_rule_ids": DECISION_SCHEMA["properties"]["matched_rule_ids"],
         "personal_relevance": DECISION_SCHEMA["properties"]["personal_relevance"],
     },
-    "required": ["matched_rule_ids", "personal_relevance"],
+    "required": ["user_mention", "matched_rule_ids", "personal_relevance"],
     "additionalProperties": False,
 }
 
@@ -648,7 +664,7 @@ class LLMService:
 
         raw = await _shrinking(text, max_chars, ask)
         try:
-            return parse_verdict(raw)
+            return ground_relevance(parse_verdict(raw), text)
         except VerdictError as e:
             raise LLMError(t("llm.parse_failed", error=e)) from e
 
