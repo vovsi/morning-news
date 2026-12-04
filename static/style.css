@@ -454,6 +454,15 @@ textarea { resize: vertical; }
 .outage-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
 .outage-list li { display: flex; flex-wrap: wrap; gap: 4px 10px; }
 .outage-list li.when-now .outage-range { color: var(--danger); }
+.outage-list li.when-future .outage-range { color: var(--accent); }
+.outage-list li[data-tip] { position: relative; align-self: flex-start; cursor: help; }
+.outage-list li[data-tip]::after {
+  content: attr(data-tip); white-space: pre-line; position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 10;
+  width: max-content; max-width: 280px; padding: 8px 10px; border-radius: 8px; font-size: 13px; line-height: 1.4;
+  background: var(--text); color: var(--surface); box-shadow: var(--shadow);
+  opacity: 0; pointer-events: none; transform: translateY(2px); transition: opacity .12s, transform .12s;
+}
+.outage-list li[data-tip]:hover::after { opacity: 1; transform: none; }
 .outage-range { font-weight: 600; font-variant-numeric: tabular-nums; }
 .outage-tags { color: var(--muted); }
 .outage-sources { font-size: 13px; color: var(--muted); }

@@ -1438,7 +1438,12 @@ function outageCard(utility, part, report) {
   const list = later.length ? `
     <ul class="outage-list">${later.map(o => {
       const tags = [o.kind !== "schedule" && t(`outage.kind.${o.kind}`), o.scope !== "group" && t(`outage.scope.${o.scope}`)].filter(Boolean);
-      return `<li class="when-${o.when}">
+      const tip = [
+        [t(`outage.tip.${o.kind}`), o.scope !== "group" && t(`outage.scope.${o.scope}`)].filter(Boolean).join(" · "),
+        o.note,
+        o.when === "now" ? t("outage.tip_now") : t("outage.tip_future", { left: fmtLeft(o.start) }),
+      ].filter(Boolean).join("\n");
+      return `<li class="when-${o.when}" data-tip="${esc(tip)}">
         <span class="outage-range">${esc(fmtRange(o.start, o.end))}</span>
         ${tags.length ? `<span class="outage-tags">${esc(tags.join(" · "))}</span>` : ""}
       </li>`;
