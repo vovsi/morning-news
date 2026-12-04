@@ -90,6 +90,25 @@ Posts of one channel are never merged unless their text is identical.
 **Reset news** (next to “Get news”) deletes all collected digests and images and resets the channel marks,
 so the next digest is collected again since yesterday. Channels, rules and the Telegram login are kept.
 
+## Outages
+
+The **Outages** tab shows whether there is power and water at your address now and when to expect them back.
+
+- **Settings** (sub-tab): power channels and water channels (one or several each), and the power outage group.
+  The address is taken from **Settings → My rules → About me**.
+- **Analyze** reads the channels' news for the last `OUTAGE_LOOKBACK_HOURS` (24), keeps only posts about power / water
+  and gives them to the AI with your address. The AI works out the city and district, the outage group
+  (from the channels' lists of addresses by group, or the one you entered) and the outages that concern
+  your house, street, group, district or the whole city.
+- Group schedules (“Група 3.1 / 06:00 — 10:30; …”) are read from the posts by the app itself, so the times are exact.
+  If the channels publish schedules of several companies with the same group numbers, enter the group with the company
+  (`DTEK 3.1`). The group can be looked up by address on the power company's website.
+- The state (on / off, back at …, next outage) is recalculated from the outages found every time the page is opened,
+  so it stays right as time goes by. An outage with no known end counts as going on for 12 hours.
+
+`OUTAGE_MAX_CHARS` (9000) and `OUTAGE_POST_CHARS` (1800) limit how much text goes to the AI; it is halved if it doesn't fit
+into the model context.
+
 ## Language
 
 The UI language is stored in the browser (`localStorage`) and sent with every API request in the `X-Lang` header (`en` or `ru`).

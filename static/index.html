@@ -21,6 +21,7 @@
   </div>
   <nav class="tabs">
     <button class="tab active" data-view="feed"><i data-lucide="newspaper"></i><span data-i18n="nav.feed"></span></button>
+    <button class="tab" data-view="outages"><i data-lucide="plug-zap"></i><span data-i18n="nav.outages"></span></button>
     <button class="tab" data-view="settings"><i data-lucide="settings"></i><span data-i18n="nav.settings"></span></button>
   </nav>
   <div class="status-pills">
@@ -69,6 +70,66 @@
     </div>
 
     <div id="feed" class="feed"></div>
+  </section>
+
+  <!-- ================= OUTAGES ================= -->
+  <section class="view hidden" id="view-outages">
+    <div class="subtabs">
+      <button class="subtab active" data-outage-tab="dashboard"><i data-lucide="gauge"></i><span data-i18n="outage.tab_dashboard"></span></button>
+      <button class="subtab" data-outage-tab="settings"><i data-lucide="settings-2"></i><span data-i18n="outage.tab_settings"></span></button>
+    </div>
+
+    <div id="outage-dashboard">
+      <div class="card hero">
+        <div class="hero-text">
+          <h1><i data-lucide="plug-zap"></i> <span data-i18n="outage.title"></span></h1>
+          <p class="muted" id="outage-hint"></p>
+        </div>
+        <div class="hero-actions">
+          <button class="btn primary" id="btn-analyze"><i data-lucide="scan-search"></i><span data-i18n="outage.analyze"></span></button>
+        </div>
+      </div>
+      <div class="outage-grid" id="outage-cards"></div>
+    </div>
+
+    <div id="outage-settings" class="hidden">
+      <div class="card">
+        <h2><i data-lucide="map-pin"></i> <span data-i18n="outage.address_title"></span></h2>
+        <p class="muted" data-i18n="outage.address_hint"></p>
+        <div class="outage-address">
+          <span id="outage-address"></span>
+          <button class="btn small" id="btn-edit-address"><i data-lucide="pencil"></i><span data-i18n="outage.address_edit"></span></button>
+        </div>
+        <form id="outage-group-form" class="outage-group">
+          <h3><i data-lucide="zap"></i> <span data-i18n="outage.group_title"></span></h3>
+          <p class="muted" data-i18n="outage.group_field_hint"></p>
+          <div class="row">
+            <div class="input-icon"><i data-lucide="hash"></i><input id="outage-group" data-i18n-placeholder="outage.group_placeholder" autocomplete="off"></div>
+            <button class="btn" type="submit"><i data-lucide="save"></i><span data-i18n="common.save"></span></button>
+          </div>
+        </form>
+      </div>
+      <div class="outage-grid">
+        <div class="card">
+          <h2><i data-lucide="zap"></i> <span data-i18n="outage.channels_power"></span></h2>
+          <p class="muted" data-i18n="outage.channels_hint"></p>
+          <form class="row outage-channel-form" data-utility="power">
+            <div class="input-icon"><i data-lucide="at-sign"></i><input data-i18n-placeholder="channels.placeholder" autocomplete="off"></div>
+            <button class="btn primary" type="submit"><i data-lucide="plus"></i><span data-i18n="common.add"></span></button>
+          </form>
+          <div class="list" id="outage-channels-power"></div>
+        </div>
+        <div class="card">
+          <h2><i data-lucide="droplet"></i> <span data-i18n="outage.channels_water"></span></h2>
+          <p class="muted" data-i18n="outage.channels_hint"></p>
+          <form class="row outage-channel-form" data-utility="water">
+            <div class="input-icon"><i data-lucide="at-sign"></i><input data-i18n-placeholder="channels.placeholder" autocomplete="off"></div>
+            <button class="btn primary" type="submit"><i data-lucide="plus"></i><span data-i18n="common.add"></span></button>
+          </form>
+          <div class="list" id="outage-channels-water"></div>
+        </div>
+      </div>
+    </div>
   </section>
 
   <!-- ================= SETTINGS ================= -->

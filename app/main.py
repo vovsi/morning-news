@@ -12,9 +12,9 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import db, feedback
+from . import db, feedback, outages
 from .config import settings
-from .db import ChannelState, Decision, DigestStatus, FastFilter, ItemRestored, RuleKind, RuleState, SettingKey
+from .db import ChannelState, Decision, DigestStatus, FastFilter, ItemRestored, RuleKind, RuleState, SettingKey, Utility
 from .digest import DigestError, DigestRunner, item_text, plain_text
 from .i18n import HEADER as LANG_HEADER, set_lang, t
 from .llm import LLMError, LLMService
@@ -53,6 +53,7 @@ app = FastAPI(title="Morning News", version="1.0", lifespan=lifespan, dependenci
 @app.exception_handler(TelegramError)
 @app.exception_handler(LLMError)
 @app.exception_handler(DigestError)
+@app.exception_handler(outages.OutageError)
 async def known_error_handler(_: Request, exc: Exception):
     return JSONResponse(status_code=400, content={"detail": str(exc)})
 
@@ -151,6 +152,16 @@ class FastFilterIn(BaseModel):
 
 class ModelIn(BaseModel):
     model: str | None = None
+
+
+class OutageChannelIn(BaseModel):
+    utility: str
+    ref: str | None = None
+    tg_id: int | None = None
+
+
+class OutageGroupIn(BaseModel):
+    group: str = ""
 
 
 class DigestStartIn(BaseModel):
@@ -638,6 +649,57 @@ async def llm_fast_filter(body: FastFilterIn):
     return await llm.status()
 
 
+# ---------- outages ----------
+
+@app.get("/api/outages", summary="Power and water at the user's address from the last analysis")
+async def outages_get():
+    """The current state is worked out from the stored outage intervals at request time."""
+    return outages.report_view()
+
+
+@app.post("/api/outages/analyze", summary="Read the outage channels and analyze power and water at the user's address")
+async def outages_analyze():
+    return await outages.analyze(telegram, llm)
+
+
+@app.get("/api/outages/settings", summary="Outage channels by utility and the power outage group")
+async def outages_settings():
+    return {
+        "channels": db.query("SELECT * FROM outage_channels ORDER BY utility, title COLLATE NOCASE"),
+        "group": db.get_setting(SettingKey.OUTAGE_GROUP) or "",
+        "address": db.get_setting(SettingKey.PROFILE) or "",
+    }
+
+
+@app.post("/api/outages/channels", summary="Add a power or water outage channel by @username, link or Telegram id")
+async def outages_channels_add(body: OutageChannelIn):
+    if body.utility not in Utility.ALL:
+        raise HTTPException(400, t("outage.utility_unknown"))
+    if not body.ref and not body.tg_id:
+        raise HTTPException(400, t("api.channel_required"))
+    info = await telegram.resolve(body.ref, body.tg_id)
+    if db.query_one("SELECT id FROM outage_channels WHERE utility = ? AND tg_id = ?", (body.utility, info["tg_id"])):
+        raise HTTPException(400, t("api.channel_exists", title=info["title"]))
+    channel_id = db.execute(
+        "INSERT INTO outage_channels(utility, tg_id, username, title, avatar, created_at) VALUES(?, ?, ?, ?, ?, ?)",
+        (body.utility, info["tg_id"], info["username"], info["title"], info["avatar"], db.now_iso()),
+    )
+    return db.query_one("SELECT * FROM outage_channels WHERE id = ?", (channel_id,))
+
+
+@app.delete("/api/outages/channels/{channel_id}", summary="Remove an outage channel")
+async def outages_channels_delete(channel_id: int):
+    db.execute("DELETE FROM outage_channels WHERE id = ?", (channel_id,))
+    return {"ok": True}
+
+
+@app.put("/api/outages/group", summary="Set the power outage group (empty = the AI works it out from the address)")
+async def outages_group(body: OutageGroupIn):
+    group = body.group.strip()
+    db.set_setting(SettingKey.OUTAGE_GROUP, group or None)
+    return {"group": group}
+
+
 # ---------- digest ----------
 
 @app.post("/api/digest/start", summary="Build digest: news since the previous successful digest up to now")
@@ -749,7 +811,8 @@ app.mount("/static", RevalidatedStaticFiles(directory=STATIC_DIR), name="static"
 
 @app.get("/", include_in_schema=False)
 async def index():
-    return FileResponse(STATIC_DIR / "index.html")
+    # The page must match the UI assets of the running build: revalidate it as well.
+    return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/favicon.ico", include_in_schema=False)

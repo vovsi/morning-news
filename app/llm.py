@@ -160,6 +160,67 @@ PROMPTS: dict[str, dict] = {
         "about_user": "О ПОЛЬЗОВАТЕЛЕ",
         "post": "НОВОСТЬ (канал «{channel}»)",
         "no_text": "(без текста)",
+        "outage_power": (
+            "Ты по постам Telegram-каналов определяешь, есть ли сейчас электричество по адресу пользователя "
+            "и когда его ждать. Даны: сведения о пользователе с адресом, группа отключений (если её указал "
+            "пользователь), текущее время и посты (номер, время публикации, канал) от старых к новым.\n"
+            "1. city, district — город и административный район адреса. Если район не указан, назови район, "
+            "в котором находится улица или проспект адреса (по своим знаниям о городе; для длинной улицы — по номеру дома); "
+            "пустая строка — только если город тебе незнаком.\n"
+            "2. provider — компания, которая снабжает адрес светом (например, ДТЕК или ЦЕК), если это следует "
+            "из постов или сведений о пользователе; иначе пустая строка.\n"
+            "3. group_reason, group — группа (черга, підчерга) графика отключений для адреса. Если группу указал "
+            "пользователь — бери её; если он указал и компанию (например, «ДТЕК 3.1»), бери графики только этой компании "
+            "и запиши её в provider. Иначе ищи улицу и дом пользователя в постах со списками адресов по группам. "
+            "Список, где назван весь большой город, не определяет группу конкретного дома. Не выдумывай группу: "
+            "не нашёл — group пустая, в group_reason коротко (до 20 слов, без номеров постов) напиши почему.\n"
+            "4. outages — отключения света, которые касаются адреса: интервалы графика ЕГО группы и его компании "
+            "(графики других групп и компаний не бери; без группы графики по группам не бери вовсе), аварийные и "
+            "экстренные отключения его дома, улицы, района или всего города. "
+            "start и end — местное время «ГГГГ-ММ-ДД ЧЧ:ММ»; «24:00» — это 00:00 следующего дня; если в графике "
+            "нет даты — это дата, на которую он объявлен, иначе дата поста; если не сказано, с какого времени нет света, "
+            "start — время поста. end — пустая строка, если время "
+            "включения неизвестно. Если более поздний пост сообщает о включении или переносе времени — исправь end. "
+            "scope: address (его дом), street (его улица), group (его группа), district (его район), city (весь город). "
+            "kind: schedule (по графику), emergency (аварийное или экстренное), planned (плановые работы). "
+            "note — до 12 слов по-русски. post — номер поста. "
+            "Отключения на других улицах, в других районах и населённых пунктах не включай. "
+            "Общее «діють екстрені відключення» без времени — не интервал: упомяни его в summary.\n"
+            "5. source_posts — номера постов, на которых основан вывод.\n"
+            "6. summary — 1–2 предложения по-русски, без номеров постов: что известно о свете по адресу сейчас.\n"
+            "Ответь строго JSON по схеме."
+        ),
+        "outage_water": (
+            "Ты по постам Telegram-каналов определяешь, есть ли сейчас вода по адресу пользователя "
+            "и когда её ждать. Даны: сведения о пользователе с адресом, текущее время и посты (номер, время "
+            "публикации, канал) от старых к новым.\n"
+            "1. city, district — город и административный район адреса. Если район не указан, назови район, "
+            "в котором находится улица или проспект адреса (по своим знаниям о городе; для длинной улицы — по номеру дома); "
+            "пустая строка — только если город тебе незнаком.\n"
+            "2. provider, group_reason, group — пустые строки.\n"
+            "3. outages — отключения водоснабжения, которые касаются адреса: его дома, улицы, района или всего "
+            "города (аварии, ремонты, отключения из-за отсутствия света на насосных станциях). "
+            "start и end — местное время «ГГГГ-ММ-ДД ЧЧ:ММ»; «24:00» — это 00:00 следующего дня; без даты — дата поста; "
+            "если не сказано, с какого времени нет воды, start — время поста. "
+            "end — пустая строка, если время подачи воды неизвестно. Если более поздний пост сообщает, что воду дали "
+            "или время перенесли, — исправь end. "
+            "scope: address (его дом), street (его улица), district (его район), city (весь город). "
+            "kind: emergency (авария), planned (плановые работы), schedule (по графику). "
+            "note — до 12 слов по-русски. post — номер поста. "
+            "Отключения на других улицах, в других районах и населённых пунктах не включай; отключения света "
+            "не включай, если в посте не сказано, что из-за них нет воды.\n"
+            "4. source_posts — номера постов, на которых основан вывод.\n"
+            "5. summary — 1–2 предложения по-русски, без номеров постов: что известно о воде по адресу сейчас.\n"
+            "Ответь строго JSON по схеме."
+        ),
+        "user_group": "ГРУППА ОТКЛЮЧЕНИЙ, УКАЗАННАЯ ПОЛЬЗОВАТЕЛЕМ",
+        "group_schedule": (
+            "ГРАФИК ОТКЛЮЧЕНИЙ ЕГО ГРУППЫ (уже извлечён из постов: интервалы schedule не выписывай, "
+            "но учитывай график в summary)"
+        ),
+        "now": "СЕЙЧАС",
+        "outage_posts": "ПОСТЫ",
+        "outage_post": "ПОСТ {n} · {time} · канал «{channel}»",
     },
     Lang.EN: {
         "preference": (
@@ -298,6 +359,67 @@ PROMPTS: dict[str, dict] = {
         "about_user": "ABOUT THE USER",
         "post": "POST (channel “{channel}”)",
         "no_text": "(no text)",
+        "outage_power": (
+            "From Telegram channel posts you work out whether there is electricity at the user's address now "
+            "and when to expect it. You get: information about the user with the address, the outage group "
+            "(if the user gave it), the current time and the posts (number, publication time, channel) from "
+            "oldest to newest.\n"
+            "1. city, district — the city and administrative district of the address. If the district isn't given, "
+            "name the district the street or avenue of the address is in (from what you know about the city; for a long "
+            "street — by the house number); an empty string only if you don't know the city.\n"
+            "2. provider — the company supplying the address with power (e.g. DTEK or CEK) if the posts or the "
+            "information about the user say so; otherwise an empty string.\n"
+            "3. group_reason, group — the outage schedule group (queue, subqueue) of the address. If the user gave "
+            "the group, use it; if they gave the company too (e.g. “DTEK 3.1”), take only that company's schedules and "
+            "put it in provider. Otherwise look for the user's street and house in posts listing addresses by groups. "
+            "A list naming a whole big city doesn't tell the group of a particular house. Don't make the group up: "
+            "if not found, group is empty and group_reason briefly (up to 20 words, no post numbers) says why.\n"
+            "4. outages — power outages that concern the address: schedule intervals of THEIR group and company "
+            "(skip schedules of other groups and companies; with no group skip group schedules entirely), "
+            "emergency outages of their house, street, district or the whole city. "
+            "start and end — local time “YYYY-MM-DD HH:MM”; “24:00” is 00:00 of the next day; a schedule without "
+            "a date is for the date it was announced for, otherwise the post date; if the post doesn't say since when there is "
+            "no power, start is the post time. end is an empty string if the "
+            "time power returns is unknown. If a later post says power is back or the time moved, fix end. "
+            "scope: address (their house), street (their street), group (their group), district (their district), "
+            "city (the whole city). kind: schedule, emergency, planned (planned works). "
+            "note — up to 12 words in English. post — the post number. "
+            "Don't include outages of other streets, districts or settlements. "
+            "A general “emergency outages are in effect” with no time is not an interval: mention it in summary.\n"
+            "5. source_posts — numbers of the posts the answer is based on.\n"
+            "6. summary — 1–2 sentences in English, without post numbers: what is known about power at the address now.\n"
+            "Reply strictly with JSON following the schema."
+        ),
+        "outage_water": (
+            "From Telegram channel posts you work out whether there is water at the user's address now "
+            "and when to expect it. You get: information about the user with the address, the current time "
+            "and the posts (number, publication time, channel) from oldest to newest.\n"
+            "1. city, district — the city and administrative district of the address. If the district isn't given, "
+            "name the district the street or avenue of the address is in (from what you know about the city; for a long "
+            "street — by the house number); an empty string only if you don't know the city.\n"
+            "2. provider, group_reason, group — empty strings.\n"
+            "3. outages — water supply outages that concern the address: their house, street, district or the "
+            "whole city (accidents, repairs, outages because pumping stations have no power). "
+            "start and end — local time “YYYY-MM-DD HH:MM”; “24:00” is 00:00 of the next day; no date — the post "
+            "date; if the post doesn't say since when there is no water, start is the post time. end is an empty string if the time water returns is unknown. If a later post says water is back "
+            "or the time moved, fix end. "
+            "scope: address (their house), street (their street), district (their district), city (the whole city). "
+            "kind: emergency (accident), planned (planned works), schedule. "
+            "note — up to 12 words in English. post — the post number. "
+            "Don't include outages of other streets, districts or settlements; don't include power outages unless "
+            "the post says they leave the address without water.\n"
+            "4. source_posts — numbers of the posts the answer is based on.\n"
+            "5. summary — 1–2 sentences in English, without post numbers: what is known about water at the address now.\n"
+            "Reply strictly with JSON following the schema."
+        ),
+        "user_group": "OUTAGE GROUP GIVEN BY THE USER",
+        "group_schedule": (
+            "OUTAGE SCHEDULE OF THEIR GROUP (already taken from the posts: don't write schedule intervals, "
+            "but take the schedule into account in summary)"
+        ),
+        "now": "NOW",
+        "outage_posts": "POSTS",
+        "outage_post": "POST {n} · {time} · channel “{channel}”",
     },
 }
 
@@ -382,6 +504,43 @@ DECISION_FAST_SCHEMA = {
     "required": ["user_mention", "matched_rule_ids", "personal_relevance"],
     "additionalProperties": False,
 }
+
+
+OUTAGE_SCOPES = ("address", "street", "group", "district", "city")
+OUTAGE_KINDS = ("schedule", "emergency", "planned")
+OUTAGE_SCHEMA = {
+    "type": "object",
+    # Address, provider and group come first: the outages found depend on them.
+    "properties": {
+        "city": {"type": "string"},
+        "district": {"type": "string"},
+        "provider": {"type": "string"},
+        "group_reason": {"type": "string"},
+        "group": {"type": "string"},
+        "outages": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "start": {"type": "string"},
+                    "end": {"type": "string"},
+                    "scope": {"type": "string", "enum": list(OUTAGE_SCOPES)},
+                    "kind": {"type": "string", "enum": list(OUTAGE_KINDS)},
+                    "note": {"type": "string"},
+                    "post": {"type": "integer"},
+                },
+                "required": ["start", "end", "scope", "kind", "note", "post"],
+                "additionalProperties": False,
+            },
+        },
+        "source_posts": {"type": "array", "items": {"type": "integer"}},
+        "summary": {"type": "string"},
+    },
+    "required": ["city", "district", "provider", "group_reason", "group", "outages", "source_posts", "summary"],
+    "additionalProperties": False,
+}
+# The posts given to the outage analysis are halved down to this many characters on context overflow.
+OUTAGE_MIN_CHARS = 1500
 
 
 def _prompts() -> dict:
@@ -703,6 +862,54 @@ class LLMService:
         if not text:
             raise LLMError(t("llm.empty"))
         return text
+
+    async def analyze_outages(
+        self, utility: str, profile: str, group: str | None, now: str, posts: list[dict],
+        schedule: str | None = None,
+    ) -> tuple[dict, list[dict]]:
+        """Power or water state at the user's address from outage channel posts.
+
+        `posts` go newest first with `channel`, `time` and `text`; as many as fit go to the model,
+        numbered from oldest to newest. Returns the answer and the posts that were sent (with `n`).
+        """
+        p = _prompts()
+        budget = settings.outage_max_chars
+        while True:
+            chosen: list[dict] = []
+            used = 0
+            for post in posts:
+                if chosen and used + len(post["text"]) > budget:
+                    break
+                chosen.append({**post, "text": post["text"][:budget]})
+                used += len(post["text"])
+            chosen = [{**post, "n": n} for n, post in enumerate(reversed(chosen), 1)]
+            blocks = "\n\n".join(
+                f"{p['outage_post'].format(n=post['n'], time=post['time'], channel=post['channel'])}:\n"
+                f"\"\"\"\n{post['text']}\n\"\"\""
+                for post in chosen
+            )
+            user = (
+                f"{_profile_block(profile)}"
+                + (f"{p['user_group']}: {group}\n\n" if group else "")
+                + (f"{p['group_schedule']}:\n{schedule}\n\n" if schedule else "")
+                + f"{p['now']}: {now}\n\n{p['outage_posts']}:\n{blocks}"
+            )
+            try:
+                raw = await self.chat(p[f"outage_{utility}"], user, OUTAGE_SCHEMA, settings.outage_max_tokens)
+            except LLMContextOverflow:
+                if budget <= OUTAGE_MIN_CHARS or len(chosen) <= 1 and used <= OUTAGE_MIN_CHARS:
+                    raise
+                budget = max(OUTAGE_MIN_CHARS, budget // 2)
+                log.info("context overflow, outage analysis retried with %s chars of posts", budget)
+                continue
+            match = JSON_RE.search(raw)
+            try:
+                answer = json.loads(match.group(0) if match else raw)
+            except ValueError as e:
+                raise LLMError(t("llm.parse_failed", error=e)) from e
+            if not isinstance(answer, dict):
+                raise LLMError(t("llm.parse_failed", error=raw[:200]))
+            return answer, chosen
 
     async def decide(self, text: str, channel_title: str, rules: list[dict], profile: str | None) -> Verdict:
         """Ask which rules match the item and how personally relevant it is.

@@ -64,6 +64,27 @@ MESSAGES: dict[str, dict[str, str]] = {
         Lang.EN: "Interrupted by an app restart",
         Lang.RU: "Прервано перезапуском приложения",
     },
+    # outages
+    "outage.no_address": {
+        Lang.EN: "Add your address in Settings → My rules → About me",
+        Lang.RU: "Укажите адрес в Настройки → Мои правила → О себе",
+    },
+    "outage.no_channels": {
+        Lang.EN: "Add power or water channels in the Outages settings",
+        Lang.RU: "Добавьте каналы света или воды в настройках отключений",
+    },
+    "outage.running": {
+        Lang.EN: "The analysis is already running",
+        Lang.RU: "Анализ уже идёт",
+    },
+    "outage.schedule_note": {
+        Lang.EN: "{company} schedule, group {group}",
+        Lang.RU: "График {company}, группа {group}",
+    },
+    "outage.utility_unknown": {
+        Lang.EN: "Unknown outage type",
+        Lang.RU: "Неизвестный тип отключений",
+    },
     # API
     "api.channel_required": {
         Lang.EN: "Specify a channel",

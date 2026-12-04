@@ -158,6 +158,7 @@ function showView(view, panel) {
   $$(".tab").forEach(t => t.classList.toggle("active", t.dataset.view === view));
   $$(".view").forEach(v => v.classList.toggle("hidden", v.id !== `view-${view}`));
   if (view === "settings") showPanel(panel || "telegram");
+  else if (view === "outages") showOutageTab(panel || "dashboard");
   else history.replaceState(null, "", "#feed");
 }
 
@@ -1232,6 +1233,209 @@ function renderInterface() {
   select.onchange = () => setLang(select.value);
 }
 
+/* ---------------- outages ---------------- */
+
+const UTILITIES = ["power", "water"];
+const UTILITY_ICONS = { power: ["zap", "zap-off"], water: ["droplet", "droplet-off"] };
+const outage = { tab: "dashboard", report: null, timer: null };
+
+function showOutageTab(tab) {
+  outage.tab = tab === "settings" ? "settings" : "dashboard";
+  $$(".subtab").forEach(b => b.classList.toggle("active", b.dataset.outageTab === outage.tab));
+  $("#outage-dashboard").classList.toggle("hidden", outage.tab !== "dashboard");
+  $("#outage-settings").classList.toggle("hidden", outage.tab !== "settings");
+  history.replaceState(null, "", outage.tab === "settings" ? "#outages/settings" : "#outages");
+  if (outage.tab === "settings") loadOutageSettings();
+  else loadOutages();
+}
+
+/* Time of day for today, date and time otherwise. */
+function fmtWhen(iso) {
+  const d = new Date(iso);
+  return dayKey(d) === dayKey(new Date()) ? fmtTime(iso) : fmtDateTime(iso);
+}
+
+function fmtLeft(iso) {
+  const min = Math.max(0, Math.round((new Date(iso) - Date.now()) / 60000));
+  const h = Math.floor(min / 60), m = min % 60;
+  return t("outage.in", { left: h ? t("outage.left_hm", { h, m }) : t("outage.left_m", { m }) });
+}
+
+function fmtRange(start, end) {
+  if (!end) return `${fmtWhen(start)} — ?`;
+  const s = new Date(start), e = new Date(end);
+  const midnight = e.getHours() === 0 && e.getMinutes() === 0 && dayKey(e) !== dayKey(s) && e - s < 86400000;
+  return `${fmtWhen(start)} — ${midnight ? "24:00" : dayKey(e) === dayKey(s) ? fmtTime(end) : fmtWhen(end)}`;
+}
+
+async function loadOutages() {
+  try { outage.report = await api("GET", "/api/outages"); }
+  catch (e) { toast(e.message, "error"); return; }
+  renderOutages();
+}
+
+function renderOutages() {
+  const r = outage.report;
+  if (!r) return;
+  $("#outage-hint").textContent = r.analyzed_at
+    ? t("outage.analyzed", { date: fmtDateTime(r.analyzed_at), hours: r.lookback_hours })
+    : t("outage.never");
+  $("#outage-cards").innerHTML = UTILITIES.map(u => outageCard(u, r[u], r)).join("");
+  icons();
+}
+
+function outageCard(utility, part, report) {
+  const [onIcon, offIcon] = UTILITY_ICONS[utility];
+  const name = t(`outage.${utility}`);
+  if (!report.analyzed_at || !part.configured || part.error || !part.posts) {
+    let body;
+    if (!part.configured) {
+      body = `<p class="muted">${esc(t("outage.not_configured"))}</p>
+        <button class="btn small" data-outage-goto="settings"><i data-lucide="settings-2"></i>${esc(t("outage.go_settings"))}</button>`;
+    } else if (!report.analyzed_at) {
+      body = `<p class="muted">${esc(t("outage.never"))}</p>`;
+    } else if (part.error) {
+      body = `<div class="callout bad"><i data-lucide="circle-alert"></i><p>${esc(part.error)}</p></div>`;
+    } else {
+      body = `<p class="muted">${esc(t("outage.no_posts", { hours: report.lookback_hours }))}</p>`;
+    }
+    return `<div class="card outage-card state-unknown">
+      <div class="outage-head"><div class="outage-icon"><i data-lucide="${onIcon}"></i></div>
+        <div><div class="outage-label">${esc(name)}</div><div class="outage-state">${esc(t("outage.unknown"))}</div></div></div>
+      ${body}</div>`;
+  }
+  const off = part.state === "off";
+  let when;
+  if (off) {
+    when = part.expected_on
+      ? `<b>${esc(t("outage.expected_on", { time: fmtWhen(part.expected_on) }))}</b> <span class="muted">· ${esc(fmtLeft(part.expected_on))}</span>`
+      : `<b>${esc(t("outage.expected_unknown"))}</b>`;
+    when += ` <span class="muted">· ${esc(t("outage.since", { time: fmtWhen(part.since) }))}</span>`;
+  } else {
+    when = part.next_off
+      ? `${esc(t("outage.next_off", { range: fmtRange(part.next_off, part.next_on) }))} <span class="muted">· ${esc(fmtLeft(part.next_off))}</span>`
+      : `<span class="muted">${esc(t("outage.no_next"))}</span>`;
+  }
+  const scope = off && part.scope
+    ? `<span class="badge warn">${esc(t(`outage.scope.${part.scope}`))}${part.scope === "group" && part.group ? ` ${esc(part.group)}` : ""}</span>`
+    : "";
+  const facts = [];
+  const place = [part.city, part.district].filter(Boolean).join(", ");
+  if (place) facts.push([t("outage.place"), esc(place)]);
+  if (part.provider) facts.push([t("outage.provider"), esc(part.provider)]);
+  if (utility === "power") {
+    const group = part.group
+      ? `<b>${esc(part.group)}</b>${part.user_group ? ` <span class="muted">· ${esc(t("outage.group_user"))}</span>` : ""}`
+        + (part.group_reason && !part.user_group ? `<div class="muted small">${esc(part.group_reason)}</div>` : "")
+      : `<b>${esc(t("outage.group_none"))}</b>`
+        + (part.group_reason ? `<div class="muted small">${esc(part.group_reason)}</div>` : "")
+        + `<div class="muted small">${esc(t("outage.group_hint"))}</div>`;
+    facts.push([t("outage.group"), group]);
+  }
+  const list = part.outages.length ? `
+    <h4>${esc(t("outage.list"))}</h4>
+    <ul class="outage-list">${part.outages.map(o => `
+      <li class="when-${o.when}">
+        <span class="outage-range">${esc(fmtRange(o.start, o.end))}</span>
+        <span class="outage-tags">${esc(t(`outage.kind.${o.kind}`))} · ${esc(t(`outage.scope.${o.scope}`))}</span>
+        ${o.note ? `<span class="outage-note">${esc(o.note)}</span>` : ""}
+      </li>`).join("")}</ul>` : "";
+  const sources = part.sources?.length ? `
+    <details class="outage-sources"><summary><i data-lucide="link"></i>${esc(t("outage.sources", { n: part.sources.length }))}</summary>
+      ${part.sources.map(s => `<a href="${esc(s.link)}" target="_blank" rel="noopener noreferrer">${esc(s.channel)} · ${esc(s.time)}</a>`).join("")}
+    </details>` : "";
+  return `<div class="card outage-card state-${off ? "off" : "on"}">
+    <div class="outage-head">
+      <div class="outage-icon"><i data-lucide="${off ? offIcon : onIcon}"></i></div>
+      <div class="grow"><div class="outage-label">${esc(name)}</div><div class="outage-state">${esc(t(`outage.${utility}_${off ? "off" : "on"}`))}</div></div>
+      ${scope}
+    </div>
+    <div class="outage-when">${when}</div>
+    ${part.summary ? `<p class="outage-summary">${esc(part.summary)}</p>` : ""}
+    ${facts.length ? `<dl class="outage-facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join("")}</dl>` : ""}
+    ${list}${sources}
+  </div>`;
+}
+
+async function analyzeOutages(button) {
+  const label = $("span", button);
+  button.disabled = true;
+  label.textContent = t("outage.analyzing");
+  button.querySelector("svg")?.classList.add("spin");
+  try {
+    outage.report = await api("POST", "/api/outages/analyze");
+    renderOutages();
+  } catch (e) {
+    toast(e.message, "error");
+  } finally {
+    button.disabled = false;
+    label.textContent = t("outage.analyze");
+    button.querySelector("svg")?.classList.remove("spin");
+  }
+}
+
+async function loadOutageSettings() {
+  let data;
+  try { data = await api("GET", "/api/outages/settings"); }
+  catch (e) { toast(e.message, "error"); return; }
+  $("#outage-address").textContent = data.address || t("outage.address_empty");
+  $("#outage-address").classList.toggle("muted", !data.address);
+  $("#outage-group").value = data.group;
+  for (const utility of UTILITIES) {
+    const list = $(`#outage-channels-${utility}`);
+    const channels = data.channels.filter(c => c.utility === utility);
+    list.innerHTML = channels.length ? channels.map(c => `
+      <div class="list-item">
+        ${avatar(c.avatar, c.title)}
+        <div class="grow">
+          <div class="title">${esc(c.title)}</div>
+          <div class="sub">${c.username ? `@${esc(c.username)}` : esc(t("channels.private"))}</div>
+        </div>
+        <button class="icon-btn danger" data-outage-del="${c.id}" title="${esc(t("common.delete"))}"><i data-lucide="trash-2"></i></button>
+      </div>`).join("")
+      : `<div class="list-empty"><i data-lucide="${UTILITY_ICONS[utility][0]}"></i>${esc(t("outage.channels_empty"))}</div>`;
+  }
+  $$("[data-outage-del]", $("#outage-settings")).forEach(el => el.onclick = () => withBusy(el, async () => {
+    if (!confirm(t("outage.channel_delete_confirm"))) return;
+    await api("DELETE", `/api/outages/channels/${el.dataset.outageDel}`);
+    loadOutageSettings();
+  }));
+  icons();
+}
+
+async function addOutageChannel(form) {
+  const input = $("input", form);
+  if (!input.value.trim()) return;
+  await withBusy($("button[type=submit]", form), async () => {
+    const ch = await api("POST", "/api/outages/channels", { utility: form.dataset.utility, ref: input.value });
+    toast(t("outage.channel_added", { title: ch.title }), "success");
+    input.value = "";
+    loadOutageSettings();
+  });
+}
+
+async function saveOutageGroup(ev) {
+  ev.preventDefault();
+  await withBusy($("button[type=submit]", ev.target), async () => {
+    await api("PUT", "/api/outages/group", { group: $("#outage-group").value });
+    toast(t("outage.group_saved"), "success");
+  });
+}
+
+function bindOutages() {
+  if (!$("#view-outages")) return;  // a page cached before the Outages tab existed
+  $$(".subtab").forEach(b => b.onclick = () => showOutageTab(b.dataset.outageTab));
+  $("#btn-analyze").onclick = e => analyzeOutages(e.currentTarget);
+  $("#outage-cards").onclick = e => { if (e.target.closest("[data-outage-goto]")) showOutageTab("settings"); };
+  $$(".outage-channel-form").forEach(f => f.onsubmit = e => { e.preventDefault(); addOutageChannel(f); });
+  $("#outage-group-form").onsubmit = saveOutageGroup;
+  $("#btn-edit-address").onclick = () => showView("settings", "prefs");
+  // The state depends on the time: refresh it while the dashboard is open.
+  outage.timer = setInterval(() => {
+    if (!$("#view-outages").classList.contains("hidden") && outage.tab === "dashboard" && !$("#btn-analyze").disabled) loadOutages();
+  }, 60000);
+}
+
 /* ---------------- init ---------------- */
 
 function bind() {
@@ -1363,9 +1567,10 @@ async function init() {
   bindToTop();
   bindSeen();
   bind();
+  bindOutages();
   icons();
   const [view, panel] = location.hash.replace("#", "").split("/");
-  showView(view === "settings" ? "settings" : "feed", panel);
+  showView(["settings", "outages"].includes(view) ? view : "feed", panel);
   const s = await refreshStatus();
   try {
     await loadDigests();

@@ -29,6 +29,8 @@ class SettingKey:
     LLM_MODEL = "llm_model"
     PROFILE = "profile"
     FAST_FILTER = "fast_filter"  # compact filtering prompt: FastFilter.ON / unset
+    OUTAGE_GROUP = "outage_group"    # power outage group set by the user (empty = determined by the AI)
+    OUTAGE_REPORT = "outage_report"  # JSON of the last "Analyze" on the Outages page
 
 
 class FastFilter:
@@ -47,6 +49,13 @@ class RuleKind:
 class RuleState:
     INACTIVE = 0
     ACTIVE = 1
+
+
+class Utility:
+    """What an outage channel reports on."""
+    POWER = "power"
+    WATER = "water"
+    ALL = (POWER, WATER)
 
 
 class ItemRestored:
@@ -105,6 +114,17 @@ CREATE TABLE IF NOT EXISTS digest_items (
     media            TEXT,
     decision         TEXT NOT NULL,
     reason           TEXT
+);
+
+CREATE TABLE IF NOT EXISTS outage_channels (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    utility    TEXT NOT NULL,
+    tg_id      INTEGER NOT NULL,
+    username   TEXT,
+    title      TEXT NOT NULL,
+    avatar     TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE(utility, tg_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_digest_items_digest ON digest_items(digest_id, posted_at);

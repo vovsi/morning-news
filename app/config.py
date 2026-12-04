@@ -46,6 +46,12 @@ class Settings:
     # After this many "Wrongly hidden" the UI suggests editing or disabling the rule.
     rule_false_hides_warn: int = max(1, _int("RULE_FALSE_HIDES_WARN", 1))
 
+    # Outages page: how far back the channels are read, and how much of their text goes to the AI.
+    outage_lookback_hours: int = max(1, _int("OUTAGE_LOOKBACK_HOURS", 24))
+    outage_max_chars: int = max(2000, _int("OUTAGE_MAX_CHARS", 9000))
+    outage_post_chars: int = max(500, _int("OUTAGE_POST_CHARS", 1800))
+    outage_max_tokens: int = max(512, _int("OUTAGE_MAX_TOKENS", 2048))
+
     @property
     def media_dir(self) -> Path:
         return self.data_dir / "media"
