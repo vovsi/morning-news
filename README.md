@@ -90,6 +90,22 @@ Posts of one channel are never merged unless their text is identical.
 **Reset news** (next to “Get news”) deletes all collected digests and images and resets the channel marks,
 so the next digest is collected again since yesterday. Channels, rules and the Telegram login are kept.
 
+## News archive
+
+Every post fetched by **Get news** (hidden ones and duplicates included) is also saved to `data/news_archive.db`
+for future trend analysis and forecasts.
+
+- text and metadata only: channel, time, edit time, views, forwards, forward origin; no images or media;
+- no duplicates: a post is identified by its channel and message id, fetching it again only refreshes text and counters;
+  copies of the same news from other channels are linked to the kept post (`dup_of`);
+- compact: plain text is raw-deflated (about half the size), times are unix seconds;
+- append-only: a trigger forbids deleting news and sources, **Reset news** doesn't touch the archive;
+- groundwork for analysis: `news_facets` (sphere, topics, sentiment per news, filled by the AI later),
+  `trend_reports` (saved reports), `app/archive.py` (`news`, `iter_texts`, `stats`);
+- read-only API: `GET /api/archive/stats`, `GET /api/archive/news` (`since`, `until`, `source_id`, `q`, `unique`).
+
+In SQL, `news_text(text_z)` gives the text back.
+
 ## Outages
 
 The **Outages** tab shows whether there is power and water at your address now and when to expect them back.

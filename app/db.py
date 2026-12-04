@@ -1,8 +1,10 @@
 """SQLite storage. All status/type values come from the constant classes below."""
 import sqlite3
 import threading
+import zlib
+from contextlib import contextmanager
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Iterator
 
 from .config import settings
 from .i18n import t
@@ -130,6 +132,80 @@ CREATE TABLE IF NOT EXISTS outage_channels (
 CREATE INDEX IF NOT EXISTS idx_digest_items_digest ON digest_items(digest_id, posted_at);
 """
 
+# News archive: every post fetched by "Get news", kept forever for trend analysis.
+# A separate file (attached as schema "archive"), so resetting the feed never touches it.
+# Compact: times are unix seconds, channels are referenced by a small id, text is raw-deflated plain text.
+ARCHIVE_DB = "news_archive.db"
+ARCHIVE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS archive.sources (
+    id       INTEGER PRIMARY KEY,
+    tg_id    INTEGER NOT NULL UNIQUE,
+    username TEXT,
+    title    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS archive.news (
+    id         INTEGER PRIMARY KEY,
+    source_id  INTEGER NOT NULL REFERENCES sources(id),
+    message_id INTEGER NOT NULL,
+    posted_at  INTEGER NOT NULL,  -- unix seconds, UTC
+    fetched_at INTEGER NOT NULL,
+    edited_at  INTEGER,
+    views      INTEGER,
+    forwards   INTEGER,
+    fwd_origin TEXT,              -- "<channel tg id>/<message id>" of the original post for forwards
+    dup_of     INTEGER REFERENCES news(id),  -- same news posted earlier/fuller by another channel
+    text_z     BLOB NOT NULL,     -- news_text(text_z) gives the text back
+    UNIQUE(source_id, message_id)
+);
+CREATE INDEX IF NOT EXISTS archive.idx_news_posted ON news(posted_at);
+
+-- Analysis groundwork, filled later by the AI: what a news is about...
+CREATE TABLE IF NOT EXISTS archive.news_facets (
+    news_id     INTEGER PRIMARY KEY REFERENCES news(id),
+    sphere      TEXT,     -- area: economy, energy, war, tech, ...
+    topics      TEXT,     -- JSON list of short topics / named entities
+    sentiment   INTEGER,  -- -2 (very negative) .. 2 (very positive)
+    model       TEXT,
+    analyzed_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS archive.idx_facets_sphere ON news_facets(sphere);
+
+-- ...and saved trend / forecast reports.
+CREATE TABLE IF NOT EXISTS archive.trend_reports (
+    id          INTEGER PRIMARY KEY,
+    sphere      TEXT,
+    query       TEXT,
+    period_from INTEGER NOT NULL,
+    period_to   INTEGER NOT NULL,
+    news_count  INTEGER NOT NULL,
+    report      TEXT NOT NULL,
+    model       TEXT,
+    created_at  INTEGER NOT NULL
+);
+
+-- The archive is append-only: nothing in the app can delete news or their sources.
+CREATE TRIGGER IF NOT EXISTS archive.news_no_delete BEFORE DELETE ON news
+BEGIN SELECT RAISE(ABORT, 'news archive is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS archive.sources_no_delete BEFORE DELETE ON sources
+BEGIN SELECT RAISE(ABORT, 'news archive is append-only'); END;
+"""
+
+
+def pack_text(text: str) -> bytes:
+    """Raw deflate (no zlib header): about half the size of UTF-8 news text."""
+    compressor = zlib.compressobj(9, zlib.DEFLATED, -15)
+    return compressor.compress(text.encode()) + compressor.flush()
+
+
+def unpack_text(blob: bytes | None) -> str | None:
+    return None if blob is None else zlib.decompress(blob, -15).decode()
+
+
+def _lower(text: str | None) -> str | None:
+    """Unicode lower() for SQL (built-in lower() handles ASCII only)."""
+    return None if text is None else text.lower()
+
 _conn: sqlite3.Connection | None = None
 _lock = threading.RLock()
 
@@ -147,6 +223,11 @@ def connect() -> None:
     _conn.execute("PRAGMA foreign_keys = ON")
     _conn.execute("PRAGMA journal_mode = WAL")
     _conn.executescript(SCHEMA)
+    _conn.execute("ATTACH DATABASE ? AS archive", (str(settings.data_dir / ARCHIVE_DB),))
+    _conn.execute("PRAGMA archive.journal_mode = WAL")
+    _conn.executescript(ARCHIVE_SCHEMA)
+    _conn.create_function("news_text", 1, unpack_text, deterministic=True)
+    _conn.create_function("ulower", 1, _lower, deterministic=True)
     _migrate()
     # A digest left "running" means the container was stopped mid-run.
     execute(
@@ -223,6 +304,13 @@ def execute(sql: str, params: tuple = ()) -> int:
         cur = _conn.execute(sql, params)
         _conn.commit()
         return cur.lastrowid
+
+
+@contextmanager
+def transaction() -> Iterator[sqlite3.Connection]:
+    """Several statements committed together (or rolled back on error)."""
+    with _lock, _conn:
+        yield _conn
 
 
 def get_setting(key: str) -> str | None:

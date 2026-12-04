@@ -7,12 +7,12 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import db, feedback, outages
+from . import archive, db, feedback, outages
 from .config import settings
 from .db import ChannelState, Decision, DigestStatus, FastFilter, ItemRestored, RuleKind, RuleState, SettingKey, Utility
 from .digest import DigestError, DigestRunner, item_text, plain_text
@@ -812,6 +812,26 @@ async def digests_reset():
     db.execute("UPDATE channels SET fetched_until = NULL")
     shutil.rmtree(settings.media_dir / "digests", ignore_errors=True)
     return {"ok": True}
+
+
+# ---------- news archive (read-only: news can't be deleted) ----------
+
+@app.get("/api/archive/stats", summary="News archive size: totals, period, per channel")
+async def archive_stats():
+    return archive.stats()
+
+
+@app.get("/api/archive/news", summary="Archived news, newest first, with optional period, channel and text filters")
+async def archive_news(
+    since: datetime | None = None,
+    until: datetime | None = None,
+    source_id: int | None = None,
+    q: str | None = None,
+    unique: bool = False,
+    limit: int = Query(100, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+):
+    return archive.news(since, until, source_id, q, unique, limit, offset)
 
 
 def _digest_payload(digest: dict | None):

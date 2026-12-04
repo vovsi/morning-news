@@ -44,6 +44,10 @@ class Post:
     link: str = field(default="")
     # Original message id ("<channel id>/<message id>"): the source post for forwards, else this post.
     origin: str = field(default="")
+    # Archive metadata of the text message (the first one for a media-only album).
+    views: int | None = None
+    forwards: int | None = None
+    edited_at: datetime | None = None
 
 
 def _mask_phone(phone: str) -> str:
@@ -285,6 +289,7 @@ class TelegramService:
             if with_text is None and not any(m.media for m in messages):
                 continue
             first = messages[0]
+            main = with_text or first
             posts.append(Post(
                 channel=channel,
                 messages=messages,
@@ -293,7 +298,10 @@ class TelegramService:
                 text_plain=with_text.raw_text if with_text else "",
                 text_html=with_text.text if with_text else "",
                 link=post_link(channel, first.id),
-                origin=post_origin(channel, with_text or first),
+                origin=post_origin(channel, main),
+                views=main.views,
+                forwards=main.forwards,
+                edited_at=main.edit_date,
             ))
         return posts
 

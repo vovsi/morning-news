@@ -10,7 +10,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from . import db
+from . import archive, db
 from .config import settings
 from . import dedup
 from .db import ChannelState, Decision, DigestStatus, ItemRestored, RuleState, SettingKey
@@ -268,6 +268,10 @@ class DigestRunner:
             posts, fetched = await self._collect(channels, until)
             st.phase = Phase.DEDUP
             unique = await self._dedup(posts)
+            # Before filtering: hidden news are archived too. A failure here fails the digest,
+            # so the watermarks stay and the posts are fetched (and archived) again next time.
+            added = archive.save(unique)
+            log.info("archived %s new of %s posts", added, len(posts))
             st.phase = Phase.FILTERING
             st.filter_started_at = time.monotonic()
             # Only LLM calls are limited here: media downloads run alongside them.
