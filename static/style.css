@@ -121,6 +121,7 @@ h1 svg.lucide, h2 svg.lucide { color: var(--accent); width: 22px; height: 22px; 
 }
 .icon-btn:hover { background: var(--surface-2); color: var(--text); }
 .icon-btn.danger:hover { color: var(--danger); }
+.icon-btn.tab { padding: 0; }
 
 input, textarea, select {
   width: 100%; padding: 10px 12px; border-radius: 10px;
