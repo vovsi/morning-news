@@ -397,7 +397,10 @@ class DigestRunner:
 
         Any LLM failure shows the post unfiltered — the feed never breaks because of the model.
         """
-        if not rules or not text.strip():
+        if not text.strip():
+            # A picture, a file, an audio with no words: nothing to read in the feed.
+            return Decision.HIDE, t("digest.empty_post"), None, None
+        if not rules:
             return Decision.SHOW, None, None, None
         try:
             verdict = await self.llm.decide(text, channel_title, rules, profile)
@@ -452,9 +455,6 @@ class DigestRunner:
             sources = [_source(member, source_media[id(member)]) for member in members]
             # The fullest post may have no pictures while a copy does.
             media = media or next((m for m in source_media.values() if m), [])
-        if not media and not (merged_text or post.text_plain).strip():
-            # An audio, a sticker, a poll: the feed would show an empty card.
-            decision, reason, rule_id, relevance = Decision.HIDE, t("digest.empty_post"), None, None
 
         db.execute(
             "INSERT INTO digest_items(digest_id, channel_title, channel_username, channel_avatar, message_id, "

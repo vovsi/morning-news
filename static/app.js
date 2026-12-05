@@ -496,8 +496,29 @@ function markSeen(id, card) {
   if (item) item.seen = true;
   state.seenNow.add(id);
   seen.queue.add(id);
+  const pending = pendingSeen();
+  pending.add(id);
+  savePendingSeen(pending);
   clearTimeout(seen.flushTimer);
   seen.flushTimer = setTimeout(flushSeen, SEEN_FLUSH_MS);
+}
+
+/* Seen marks the server has not confirmed yet: a reload or a server restart must not lose them. */
+const SEEN_PENDING_KEY = "seenPending";
+
+function pendingSeen() {
+  try { return new Set(JSON.parse(localStorage.getItem(SEEN_PENDING_KEY) || "[]")); } catch { return new Set(); }
+}
+
+function savePendingSeen(ids) {
+  if (ids.size) localStorage.setItem(SEEN_PENDING_KEY, JSON.stringify([...ids]));
+  else localStorage.removeItem(SEEN_PENDING_KEY);
+}
+
+function confirmSeen(item_ids) {
+  const pending = pendingSeen();
+  item_ids.forEach(id => pending.delete(id));
+  savePendingSeen(pending);
 }
 
 function flushSeen(beacon = false) {
@@ -506,11 +527,24 @@ function flushSeen(beacon = false) {
   const item_ids = [...seen.queue];
   seen.queue.clear();
   const body = JSON.stringify({ item_ids });
+  // A beacon is not confirmed: its marks stay pending and go again on the next load.
   if (beacon && navigator.sendBeacon) {
     navigator.sendBeacon("/api/items/seen", new Blob([body], { type: "application/json" }));
     return;
   }
-  api("POST", "/api/items/seen", { item_ids }).catch(() => item_ids.forEach(id => seen.queue.add(id)));
+  api("POST", "/api/items/seen", { item_ids })
+    .then(() => confirmSeen(item_ids))
+    .catch(() => item_ids.forEach(id => seen.queue.add(id)));
+}
+
+/* Before the feed loads: a beacon sent on reload may reach the server after the feed request. */
+async function resendPendingSeen() {
+  const item_ids = [...pendingSeen()];
+  if (!item_ids.length) return;
+  try {
+    await api("POST", "/api/items/seen", { item_ids });
+    confirmSeen(item_ids);
+  } catch { /* stays pending for the next load */ }
 }
 
 function hideReason(item) {
@@ -1757,6 +1791,7 @@ async function init() {
   showView(["settings", "outages"].includes(view) ? view : "feed", panel);
   const s = await refreshStatus();
   try {
+    await resendPendingSeen();
     await loadDigests();
     if (s?.digest.running) attachProgress();
     else await loadDigest();
