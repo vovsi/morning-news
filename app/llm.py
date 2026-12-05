@@ -1,5 +1,6 @@
 """LM Studio client (OpenAI-compatible API): preference summarizing and news filtering."""
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -143,7 +144,8 @@ PROMPTS: dict[str, dict] = {
             "• emergency — ЧП, авария, катастрофа, пострадавшие среди многих людей;\n"
             "• state — конкретные решения власти, меняющие жизнь в стране пользователя, и крупные события войны;\n"
             "• words — визиты, поездки, встречи, заявления, комментарии, обещания, награждения политиков и "
-            "чиновников без конкретного решения — даже если это президент;\n"
+            "чиновников, волонтёров, блогеров, знаменитостей и других публичных людей без конкретного решения, "
+            "цитаты и интервью — даже если это президент;\n"
             "• rules — законы, правила, налоги, цены, тарифы, выплаты, реформы;\n"
             "• services — отключения света, воды, тепла, связи;\n"
             "• personal — то, что затронет многих жителей улицы или района пользователя (перекрытие, авария, "
@@ -383,7 +385,8 @@ PROMPTS: dict[str, dict] = {
             "• emergency — an emergency, accident, disaster, casualties among many people;\n"
             "• state — concrete government decisions that change life in the user's country, and major war events;\n"
             "• words — visits, trips, meetings, statements, comments, promises, awards of politicians and "
-            "officials with no concrete decision — even if it is the president;\n"
+            "officials, volunteers, bloggers, celebrities and other public figures with no concrete decision, "
+            "quotes and interviews — even if it is the president;\n"
             "• rules — laws, rules, taxes, prices, tariffs, payments, reforms;\n"
             "• services — power, water, heating, network outages;\n"
             "• personal — what will affect many residents of the user's street or district (a road closure, "
@@ -669,6 +672,11 @@ OUTAGE_MIN_CHARS = 1500
 
 def _prompts() -> dict:
     return PROMPTS[get_lang()]
+
+
+def highlights_prompt_version() -> str:
+    """Changes with the highlights prompt, so a pick cached under an older prompt is made again."""
+    return hashlib.sha1(_prompts()["highlights"].encode()).hexdigest()[:12]
 
 
 def fast_filter_enabled() -> bool:

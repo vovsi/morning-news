@@ -18,7 +18,7 @@ from .config import settings
 from .db import ChannelState, Decision, DigestStatus, FastFilter, ItemRestored, RuleKind, RuleState, SettingKey, Utility
 from .digest import DigestError, DigestRunner, item_text, plain_text
 from .i18n import HEADER as LANG_HEADER, get_lang, set_lang, t
-from .llm import LLMError, LLMService
+from .llm import LLMError, LLMService, highlights_prompt_version
 from .telegram import TelegramError, TelegramService
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -773,7 +773,8 @@ def _cached_highlights(digest: dict, ids: list[int]) -> list[dict] | None:
         return None
     cache = json.loads(digest["highlights"])
     wanted, known = set(ids), set(cache["item_ids"])
-    if cache["lang"] != get_lang() or not wanted <= known:
+    if cache["lang"] != get_lang() or cache.get("prompt") != highlights_prompt_version() \
+            or not wanted <= known:
         return None
     items = [entry for entry in cache["items"] if entry["id"] in wanted]
     return items if items or wanted == known else None
@@ -804,7 +805,9 @@ async def digests_highlights(digest_id: int, body: HighlightsIn):
         picked = []
         if len(news) >= HIGHLIGHTS_MIN_NEWS:
             picked = await llm.highlights(news, db.get_setting(SettingKey.PROFILE), settings.highlights_max)
-        cache = {"lang": get_lang(), "item_ids": ids, "items": picked}
+        cache = {
+            "lang": get_lang(), "prompt": highlights_prompt_version(), "item_ids": ids, "items": picked,
+        }
         db.execute(
             "UPDATE digests SET highlights = ? WHERE id = ?",
             (json.dumps(cache, ensure_ascii=False), digest_id),

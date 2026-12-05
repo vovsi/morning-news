@@ -68,6 +68,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         Lang.EN: "AI error, shown by default: {error}",
         Lang.RU: "Ошибка нейросети, показано по умолчанию: {error}",
     },
+    "digest.empty_post": {
+        Lang.EN: "No text and nothing to show",
+        Lang.RU: "Нет текста и нечего показать",
+    },
     "digest.interrupted": {
         Lang.EN: "Interrupted by an app restart",
         Lang.RU: "Прервано перезапуском приложения",
