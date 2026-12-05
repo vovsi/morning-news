@@ -141,11 +141,14 @@ PROMPTS: dict[str, dict] = {
             "• alert — физическая угроза людям в стране пользователя прямо сейчас: воздушная тревога, обстрел, "
             "ракеты, дроны, эвакуация (кибератаки и угрозы в интернете — это tech);\n"
             "• emergency — ЧП, авария, катастрофа, пострадавшие среди многих людей;\n"
-            "• state — крупные решения и события войны, власти, политики страны пользователя;\n"
+            "• state — конкретные решения власти, меняющие жизнь в стране пользователя, и крупные события войны;\n"
+            "• words — визиты, поездки, встречи, заявления, комментарии, обещания, награждения политиков и "
+            "чиновников без конкретного решения — даже если это президент;\n"
             "• rules — законы, правила, налоги, цены, тарифы, выплаты, реформы;\n"
             "• services — отключения света, воды, тепла, связи;\n"
             "• personal — то, что затронет многих жителей улицы или района пользователя (перекрытие, авария, "
-            "стройка, отключение) или меняет условия его работы (по сведениям о нём);\n"
+            "стройка, отключение) в ближайшие дни или меняет условия его работы (по сведениям о нём); "
+            "благоустройство, парки, земля, суды за имущество, планы города — это other;\n"
             "• ad — реклама и самопиар: призывы подписаться, подключить, перейти по ссылке, списки каналов, "
             "«карты», «радары», боты, розыгрыши — даже если звучит тревожно и срочно;\n"
             "• tech — технологии, нейросети, гаджеты, научные открытия, исследования и опросы;\n"
@@ -376,12 +379,14 @@ PROMPTS: dict[str, dict] = {
             "• alert — a physical threat to people in the user's country right now: an air raid alert, shelling, "
             "missiles, drones, an evacuation (cyberattacks and online threats are tech);\n"
             "• emergency — an emergency, accident, disaster, casualties among many people;\n"
-            "• state — major decisions and events of war, government, politics of the user's country;\n"
+            "• state — concrete government decisions that change life in the user's country, and major war events;\n"
+            "• words — visits, trips, meetings, statements, comments, promises, awards of politicians and "
+            "officials with no concrete decision — even if it is the president;\n"
             "• rules — laws, rules, taxes, prices, tariffs, payments, reforms;\n"
             "• services — power, water, heating, network outages;\n"
             "• personal — what will affect many residents of the user's street or district (a road closure, "
             "an accident, construction, an outage) or changes the conditions of their work (from the information "
-            "about them);\n"
+            "about them) in the coming days; landscaping, parks, land, property lawsuits, city plans are other;\n"
             "• ad — ads and self-promotion: calls to subscribe, connect, follow a link, lists of channels, "
             "“maps”, “radars”, bots, giveaways — even if it sounds alarming and urgent;\n"
             "• tech — technology, AI, gadgets, scientific discoveries, studies and surveys;\n"
@@ -585,7 +590,7 @@ DECISION_FAST_SCHEMA = {
 # A small model follows "classify each" far better than "pick the best, but not ads, not ...".
 HIGHLIGHTS_CATEGORIES = (
     "alert", "emergency", "state", "rules", "services", "personal",
-    "ad", "tech", "markets", "case", "world", "other",
+    "words", "ad", "tech", "markets", "case", "world", "other",
 )
 HIGHLIGHTS_KEPT_CATEGORIES = frozenset({"alert", "emergency", "state", "rules", "services", "personal"})
 # Importance is 1..5; less than this is not shown in the block.
