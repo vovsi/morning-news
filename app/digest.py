@@ -7,7 +7,7 @@ import re
 import shutil
 import time
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time as dtime, timedelta, timezone
 from typing import Any
 
 from . import archive, db
@@ -114,6 +114,11 @@ def default_since() -> datetime:
     return start.astimezone(timezone.utc)
 
 
+def day_start(day: date) -> datetime:
+    """Start of the day in the configured timezone, as UTC."""
+    return datetime.combine(day, dtime.min, settings.timezone).astimezone(timezone.utc)
+
+
 class DigestRunner:
     def __init__(self, telegram: TelegramService, llm: LLMService) -> None:
         self.telegram = telegram
@@ -126,15 +131,29 @@ class DigestRunner:
     def running(self) -> bool:
         return self._task is not None and not self._task.done()
 
-    async def start(self, first_since: datetime | None) -> int:
+    async def start(
+        self, first_since: datetime | None, date_from: date | None = None, date_to: date | None = None,
+    ) -> int:
         """Collect news since the last successful digest of each channel up to now.
 
         Channels that were never fetched (first run, newly added) start from `first_since`
         (start of yesterday by default). Watermarks move only on a successful digest,
         so cancelled or failed runs never lose news.
+
+        With `date_from`/`date_to` (local days, inclusive) all channels are read for that period
+        instead, and the watermarks stay: the next regular digest still starts where the last one ended.
         """
         if self.running:
             raise DigestError(t("digest.running"))
+        custom = date_from is not None or date_to is not None
+        if custom:
+            today = datetime.now(settings.timezone).date()
+            date_from = date_from or date_to
+            date_to = date_to or date_from
+            if date_from > date_to:
+                raise DigestError(t("digest.bad_period"))
+            if date_from > today:
+                raise DigestError(t("digest.future_period"))
         await self.telegram.authorized_client()
 
         channels = db.query(
@@ -148,10 +167,15 @@ class DigestRunner:
             await self.llm.current_model()  # fail fast if LM Studio is down
 
         until = datetime.now(timezone.utc)
-        fallback = (first_since or default_since()).astimezone(timezone.utc)
-        for channel in channels:
-            watermark = channel.get("fetched_until")
-            channel["since"] = datetime.fromisoformat(watermark) if watermark else fallback
+        if custom:
+            until = min(until, day_start(date_to + timedelta(days=1)))
+            for channel in channels:
+                channel["since"] = day_start(date_from)
+        else:
+            fallback = (first_since or default_since()).astimezone(timezone.utc)
+            for channel in channels:
+                watermark = channel.get("fetched_until")
+                channel["since"] = datetime.fromisoformat(watermark) if watermark else fallback
         since = min(channel["since"] for channel in channels)
 
         digest_id = db.execute(
@@ -170,7 +194,7 @@ class DigestRunner:
             started_at=time.monotonic(),
         )
         self._llm_ok = True
-        self._task = asyncio.create_task(self._run(digest_id, channels, rules, until))
+        self._task = asyncio.create_task(self._run(digest_id, channels, rules, until, move_watermarks=not custom))
         return digest_id
 
     async def cancel(self) -> None:
@@ -260,7 +284,9 @@ class DigestRunner:
             st.error = error
             st.finished_at = time.monotonic()
 
-    async def _run(self, digest_id: int, channels: list[dict], rules: list[dict], until: datetime) -> None:
+    async def _run(
+        self, digest_id: int, channels: list[dict], rules: list[dict], until: datetime, move_watermarks: bool = True,
+    ) -> None:
         st = self.state
         status, error = DigestStatus.DONE, None
         fetched: list[dict] = []
@@ -280,7 +306,7 @@ class DigestRunner:
             await asyncio.gather(*(
                 self._process(digest_id, post, rules, profile, copies, llm_slots) for post, copies in unique
             ))
-            for channel in fetched:
+            for channel in fetched if move_watermarks else []:
                 db.execute(
                     "UPDATE channels SET fetched_until = ? WHERE id = ?",
                     (until.isoformat(), channel["id"]),

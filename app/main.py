@@ -5,7 +5,7 @@ import logging
 import re
 import shutil
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
@@ -172,6 +172,9 @@ class OutageGroupIn(BaseModel):
 class DigestStartIn(BaseModel):
     # Used only for channels never fetched before (first run / newly added).
     first_since: datetime | None = None
+    # A past period (local days, inclusive) instead of "since the last fetch": watermarks are kept.
+    date_from: date | None = None
+    date_to: date | None = None
 
 
 # ---------- status ----------
@@ -707,9 +710,12 @@ async def outages_group(body: OutageGroupIn):
 
 # ---------- digest ----------
 
-@app.post("/api/digest/start", summary="Build digest: news since the previous successful digest up to now")
+@app.post(
+    "/api/digest/start",
+    summary="Build digest: news since the previous successful digest up to now, or for the given past days",
+)
 async def digest_start(body: DigestStartIn):
-    digest_id = await runner.start(body.first_since)
+    digest_id = await runner.start(body.first_since, body.date_from, body.date_to)
     return {"digest_id": digest_id}
 
 

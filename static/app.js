@@ -206,9 +206,56 @@ function yesterdayStart() {
   return d;
 }
 
+/* A past period picked on the calendar: {from, to} as "YYYY-MM-DD" (local days, inclusive), or null. */
+function pickedPeriod() {
+  if ($("#period-picker").classList.contains("hidden")) return null;
+  const from = $("#period-from").value, to = $("#period-to").value;
+  if (!from && !to) return null;
+  return { from: from || to, to: to || from };
+}
+
+function isoDay(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function fmtDay(day) {
+  return new Date(`${day}T00:00`).toLocaleDateString(LOCALE, { day: "numeric", month: "short" });
+}
+
+function togglePeriodPicker(show) {
+  const picker = $("#period-picker");
+  if (show && picker.classList.contains("hidden")) {
+    const today = isoDay(new Date()), yesterday = isoDay(yesterdayStart());
+    for (const input of [$("#period-from"), $("#period-to")]) {
+      input.max = today;
+      if (!input.value) input.value = yesterday;
+    }
+  }
+  picker.classList.toggle("hidden", !show);
+  $("#btn-period").classList.toggle("hidden", show);
+  updatePeriodHint();
+}
+
+function onPeriodChange(event) {
+  const from = $("#period-from"), to = $("#period-to");
+  // Keep the range valid: moving one end past the other moves the other end too.
+  if (from.value && to.value && from.value > to.value) {
+    if (event.target === from) to.value = from.value; else from.value = to.value;
+  }
+  to.min = from.value || "";
+  updatePeriodHint();
+}
+
 function updatePeriodHint() {
   const p = state.status?.next_period;
   const hint = $("#period-hint");
+  const picked = pickedPeriod();
+  if (picked && state.status?.channels) {
+    hint.textContent = picked.from === picked.to
+      ? t("period.custom_day", { date: fmtDay(picked.from) })
+      : t("period.custom", { from: fmtDay(picked.from), to: fmtDay(picked.to) });
+    return;
+  }
   if (!p || !state.status.channels) { hint.textContent = ""; return; }
   if (!p.since) {
     hint.textContent = t("period.first", { date: fmtDateTime(yesterdayStart().toISOString()) });
@@ -868,7 +915,10 @@ async function disableRule(button) {
 async function buildDigest() {
   const btn = $("#btn-build");
   await withBusy(btn, async () => {
-    await api("POST", "/api/digest/start", { first_since: yesterdayStart().toISOString() });
+    const body = { first_since: yesterdayStart().toISOString() };
+    const picked = pickedPeriod();
+    if (picked) Object.assign(body, { date_from: picked.from, date_to: picked.to });
+    await api("POST", "/api/digest/start", body);
     attachProgress();
   });
 }
@@ -1554,6 +1604,10 @@ function bind() {
   $(".brand").onclick = reloadFeed;
   $$(".side-tab").forEach(t => t.onclick = () => showPanel(t.dataset.panel));
   $("#btn-build").onclick = buildDigest;
+  $("#btn-period").onclick = () => togglePeriodPicker(true);
+  $("#period-clear").onclick = () => togglePeriodPicker(false);
+  $("#period-from").onchange = onPeriodChange;
+  $("#period-to").onchange = onPeriodChange;
   $("#btn-reset").onclick = e => resetDigests(e.currentTarget);
   $("#btn-refilter").onclick = e => refilterDigest(e.currentTarget);
   $("#btn-cancel").onclick = e => withBusy(e.currentTarget, () => api("POST", "/api/digest/cancel"));

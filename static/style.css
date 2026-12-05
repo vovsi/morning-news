@@ -144,6 +144,9 @@ textarea { resize: vertical; }
 .hero { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
 .hero p { margin: 0; }
 .hero-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.period-picker { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+.period-picker label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.period-picker input { width: auto; padding: 6px 10px; }
 
 /* ---------- "Most important" block in the hero ---------- */
 .highlights {

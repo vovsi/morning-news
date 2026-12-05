@@ -48,6 +48,14 @@ MESSAGES: dict[str, dict[str, str]] = {
         Lang.EN: "No active rules — add them in settings",
         Lang.RU: "Нет активных правил — добавьте их в настройках",
     },
+    "digest.bad_period": {
+        Lang.EN: "The start of the period is after its end",
+        Lang.RU: "Начало периода позже его конца",
+    },
+    "digest.future_period": {
+        Lang.EN: "The period hasn't started yet",
+        Lang.RU: "Период ещё не наступил",
+    },
     "digest.nothing_to_refilter": {
         Lang.EN: "No news in the feed to filter again",
         Lang.RU: "В ленте нет новостей для перефильтрации",

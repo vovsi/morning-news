@@ -38,10 +38,16 @@
       <div class="hero-text">
         <h1><i data-lucide="sunrise"></i> <span data-i18n="hero.title"></span></h1>
         <p class="muted" id="period-hint"></p>
+        <div class="period-picker hidden" id="period-picker">
+          <label><span data-i18n="period.from"></span><input type="date" id="period-from"></label>
+          <label><span data-i18n="period.to"></span><input type="date" id="period-to"></label>
+          <button class="icon-btn" id="period-clear" data-i18n-title="period.clear"><i data-lucide="x"></i></button>
+        </div>
       </div>
       <div class="hero-actions">
         <button class="btn ghost" id="btn-reset" data-i18n-title="hero.reset_title"><i data-lucide="rotate-ccw"></i><span data-i18n="hero.reset"></span></button>
         <button class="btn ghost" id="btn-refilter" data-i18n-title="hero.refilter_title"><i data-lucide="list-filter"></i><span data-i18n="hero.refilter"></span></button>
+        <button class="btn ghost" id="btn-period" data-i18n-title="period.pick_title"><i data-lucide="calendar-range"></i><span data-i18n="period.pick"></span></button>
         <button class="btn primary" id="btn-build"><i data-lucide="sparkles"></i><span data-i18n="hero.build"></span></button>
       </div>
       <div class="highlights hidden" id="highlights"></div>
