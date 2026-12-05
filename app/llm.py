@@ -832,6 +832,10 @@ class LLMService:
         except (KeyError, IndexError, ValueError) as e:
             raise LLMError(t("llm.bad_response", body=r.text[:300])) from e
         if choice.get("finish_reason") == "length":
+            completion = (r.json().get("usage") or {}).get("completion_tokens") or 0
+            if completion < payload["max_tokens"]:
+                # Cut off before max_tokens: the answer ran out of the model's context window.
+                raise LLMContextOverflow(t("llm.parse_failed", error=content[:200]))
             log.warning("LLM answer cut off at max_tokens=%s", payload["max_tokens"])
         return _clean(content)
 
