@@ -133,18 +133,31 @@ PROMPTS: dict[str, dict] = {
         ),
         "source_post": "ПОСТ {n} (канал «{channel}»)",
         "highlights": (
-            "Ты выбираешь из новостной ленты самое важное для человека, у которого нет времени читать всё. "
+            "Ты разбираешь новостную ленту для человека, у которого нет времени читать всё. "
             "Даны новости (номер в квадратных скобках, канал, текст) и, если есть, сведения о пользователе.\n"
-            "Выбери не больше {max} новостей, которые действительно стоит прочитать: угрозы жизни и безопасности, "
-            "тревоги, чрезвычайные происшествия; то, что прямо касается пользователя (его город, район, улица, "
-            "работа — по сведениям о нём); крупные события с последствиями для многих людей; важные изменения "
-            "законов, правил, цен, тарифов, отключений, работы транспорта и сервисов. "
-            "Не выбирай рекламу, розыгрыши, развлекательное, мнения, слухи и мелкие новости. "
-            "Если важного нет — верни пустой список; не добирай до {max} ради количества.\n"
-            "Упорядочи по важности, самая важная первой. Для каждой: id — номер новости, "
+            "Для КАЖДОЙ новости определи:\n"
+            "id — номер новости;\n"
+            "category — одно из:\n"
+            "• alert — угроза безопасности прямо сейчас: тревога, обстрел, атака, эвакуация;\n"
+            "• emergency — ЧП, авария, катастрофа, пострадавшие среди многих людей;\n"
+            "• state — крупные решения и события войны, власти, политики страны пользователя;\n"
+            "• rules — законы, правила, налоги, цены, тарифы, выплаты, реформы;\n"
+            "• services — отключения света, воды, тепла, связи; работа транспорта и сервисов;\n"
+            "• personal — то, что затронет многих жителей улицы или района пользователя (перекрытие, авария, "
+            "стройка, отключение) или меняет условия его работы (по сведениям о нём);\n"
+            "• ad — реклама и самопиар: призывы подписаться, подключить, перейти по ссылке, списки каналов, "
+            "«карты», «радары», боты, розыгрыши — даже если звучит тревожно и срочно;\n"
+            "• tech — технологии, нейросети, гаджеты, научные открытия, исследования и опросы;\n"
+            "• markets — акции, криптовалюты, курсы, дела компаний;\n"
+            "• case — история одного-двух людей: болезнь, бытовой случай, криминал без угрозы многим; "
+            "это case, даже если случилось в городе или районе пользователя;\n"
+            "• world — события в других странах, не касающиеся страны пользователя;\n"
+            "• other — курьёзы, развлечения, мнения, прогнозы, слухи и всё остальное;\n"
+            "importance — важность для пользователя от 1 (можно не читать) до 5 (надо знать прямо сейчас);\n"
             "title — суть новости одним коротким предложением до 12 слов на русском, только факты из её текста, "
             "без эмодзи.\n"
-            "Ответь строго JSON: {{\"items\": [{{\"id\": номер, \"title\": \"текст\"}}]}}."
+            "Ответь строго JSON: {{\"items\": [{{\"id\": номер, \"category\": \"категория\", "
+            "\"importance\": число, \"title\": \"текст\"}}]}}."
         ),
         "news_list": "НОВОСТИ",
         "news_entry": "[{id}] канал «{channel}»",
@@ -353,18 +366,32 @@ PROMPTS: dict[str, dict] = {
         ),
         "source_post": "POST {n} (channel “{channel}”)",
         "highlights": (
-            "You pick the most important news from a news feed for a person who has no time to read it all. "
+            "You sort a news feed for a person who has no time to read it all. "
             "You get the news (number in square brackets, channel, text) and, if any, information about the user.\n"
-            "Pick at most {max} news items that are really worth reading: threats to life and safety, alerts, "
-            "emergencies; what directly concerns the user (their city, district, street, work — from the "
-            "information about them); major events affecting many people; important changes to laws, rules, "
-            "prices, tariffs, outages, transport and services. "
-            "Don't pick ads, giveaways, entertainment, opinions, rumors or minor news. "
-            "If nothing is important, return an empty list; don't fill up to {max} for the sake of it.\n"
-            "Order by importance, the most important first. For each: id — the news number, "
+            "For EACH news item give:\n"
+            "id — the news number;\n"
+            "category — one of:\n"
+            "• alert — a threat to safety right now: an air raid alert, shelling, an attack, an evacuation;\n"
+            "• emergency — an emergency, accident, disaster, casualties among many people;\n"
+            "• state — major decisions and events of war, government, politics of the user's country;\n"
+            "• rules — laws, rules, taxes, prices, tariffs, payments, reforms;\n"
+            "• services — power, water, heating, network outages; transport and services work;\n"
+            "• personal — what will affect many residents of the user's street or district (a road closure, "
+            "an accident, construction, an outage) or changes the conditions of their work (from the information "
+            "about them);\n"
+            "• ad — ads and self-promotion: calls to subscribe, connect, follow a link, lists of channels, "
+            "“maps”, “radars”, bots, giveaways — even if it sounds alarming and urgent;\n"
+            "• tech — technology, AI, gadgets, scientific discoveries, studies and surveys;\n"
+            "• markets — stocks, crypto, exchange rates, companies' affairs;\n"
+            "• case — a story of one or two people: an illness, a household incident, crime with no threat to many; "
+            "it is a case even if it happened in the user's city or district;\n"
+            "• world — events in other countries that don't concern the user's country;\n"
+            "• other — curiosities, entertainment, opinions, forecasts, rumors and everything else;\n"
+            "importance — importance for the user from 1 (can skip it) to 5 (must know right now);\n"
             "title — the gist of the news in one short sentence of up to 12 words in English, only facts from "
             "its text, no emojis.\n"
-            "Reply strictly with JSON: {{\"items\": [{{\"id\": number, \"title\": \"text\"}}]}}."
+            "Reply strictly with JSON: {{\"items\": [{{\"id\": number, \"category\": \"category\", "
+            "\"importance\": number, \"title\": \"text\"}}]}}."
         ),
         "news_list": "NEWS",
         "news_entry": "[{id}] channel “{channel}”",
@@ -549,6 +576,17 @@ DECISION_FAST_SCHEMA = {
 }
 
 
+# The "Most important" pick: the LLM sorts every news into a category, the code keeps the important ones.
+# A small model follows "classify each" far better than "pick the best, but not ads, not ...".
+HIGHLIGHTS_CATEGORIES = (
+    "alert", "emergency", "state", "rules", "services", "personal",
+    "ad", "tech", "markets", "case", "world", "other",
+)
+HIGHLIGHTS_KEPT_CATEGORIES = frozenset({"alert", "emergency", "state", "rules", "services", "personal"})
+# Importance is 1..5; less than this is not shown in the block.
+HIGHLIGHTS_MIN_IMPORTANCE = 3
+# Answer budget per news item: every news gets an entry with a title.
+HIGHLIGHTS_TOKENS_PER_ITEM = 60
 HIGHLIGHTS_SCHEMA = {
     "type": "object",
     "properties": {
@@ -556,8 +594,14 @@ HIGHLIGHTS_SCHEMA = {
             "type": "array",
             "items": {
                 "type": "object",
-                "properties": {"id": {"type": "integer"}, "title": {"type": "string"}},
-                "required": ["id", "title"],
+                # Category and importance come before the title: the model judges the news before retelling it.
+                "properties": {
+                    "id": {"type": "integer"},
+                    "category": {"type": "string", "enum": list(HIGHLIGHTS_CATEGORIES)},
+                    "importance": {"type": "integer", "minimum": 1, "maximum": 5},
+                    "title": {"type": "string"},
+                },
+                "required": ["id", "category", "importance", "title"],
                 "additionalProperties": False,
             },
         },
@@ -931,7 +975,9 @@ class LLMService:
     async def highlights(self, items: list[dict], profile: str | None, limit: int) -> list[dict]:
         """The most important of the feed's news: [{"id", "title"}], most important first.
 
-        `items` have `id`, `channel` and `text`. Ids the LLM invented, repeats and empty titles are dropped.
+        `items` have `id`, `channel` and `text`. The LLM sorts every news into a category; only
+        HIGHLIGHTS_KEPT_CATEGORIES of at least HIGHLIGHTS_MIN_IMPORTANCE are kept, most important first.
+        Ids the LLM invented, repeats and empty titles are dropped.
         """
         p = _prompts()
         known = {item["id"] for item in items}
@@ -943,7 +989,8 @@ class LLMService:
             )
             user = f"{_profile_block(profile)}{p['news_list']}:\n{news}"
             try:
-                raw = await self.chat(p["highlights"].format(max=limit), user, HIGHLIGHTS_SCHEMA)
+                tokens = max(settings.llm_max_tokens, HIGHLIGHTS_TOKENS_PER_ITEM * len(items))
+                raw = await self.chat(p["highlights"], user, HIGHLIGHTS_SCHEMA, max_tokens=tokens)
                 break
             except LLMContextOverflow:
                 if chars <= HIGHLIGHTS_MIN_ITEM_CHARS:
@@ -960,11 +1007,17 @@ class LLMService:
         for entry in picked if isinstance(picked, list) else []:
             try:
                 item_id = int(entry["id"])
+                category = str(entry["category"])
+                importance = int(entry["importance"])
                 title = str(entry["title"]).strip().strip(QUOTES).strip()
             except (ValueError, TypeError, KeyError):
                 continue
+            if category not in HIGHLIGHTS_KEPT_CATEGORIES or importance < HIGHLIGHTS_MIN_IMPORTANCE:
+                continue
             if item_id in known and title and all(r["id"] != item_id for r in result):
-                result.append({"id": item_id, "title": title})
+                result.append({"id": item_id, "title": title, "importance": importance})
+        # Stable: equally important news keep the LLM's order.
+        result.sort(key=lambda r: -r.pop("importance"))
         return result[:limit]
 
     async def analyze_outages(

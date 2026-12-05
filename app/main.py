@@ -2,6 +2,7 @@
 import asyncio
 import json
 import logging
+import re
 import shutil
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -748,6 +749,13 @@ async def digests_refilter(digest_id: int, body: RefilterIn):
 HIGHLIGHTS_MIN_NEWS = 3
 # One pick at a time: a reload while the LLM works waits for it and gets the cached answer.
 _highlights_lock = asyncio.Lock()
+# Links that invite to a private Telegram channel or chat: a post with this many is cross-promotion, not news.
+INVITE_LINK_RE = re.compile(r"t\.me/(?:\+|joinchat/)[\w-]+", re.I)
+HIGHLIGHTS_MAX_INVITE_LINKS = 2
+
+
+def _is_promo(text_html: str | None) -> bool:
+    return len(set(INVITE_LINK_RE.findall(text_html or ""))) >= HIGHLIGHTS_MAX_INVITE_LINKS
 
 
 def _cached_highlights(digest: dict, ids: list[int]) -> list[dict] | None:
@@ -785,7 +793,7 @@ async def digests_highlights(digest_id: int, body: HighlightsIn):
         )
         news = [
             {"id": row["id"], "channel": row["channel_title"], "text": text}
-            for row in rows if (text := item_text(row))
+            for row in rows if (text := item_text(row)) and not _is_promo(row["text_html"])
         ]
         picked = []
         if len(news) >= HIGHLIGHTS_MIN_NEWS:

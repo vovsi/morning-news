@@ -35,17 +35,42 @@ NEWS = [{"id": n, "channel": "Канал", "text": f"Новость {n}"} for n 
 
 def test_pick_drops_unknown_repeated_and_empty():
     answer = {"items": [
-        {"id": 2, "title": "«Тревога в городе»"},
-        {"id": 9, "title": "Выдуманная"},
-        {"id": 2, "title": "Повтор"},
-        {"id": 3, "title": "  "},
-        {"id": 1, "title": "Отключение воды"},
+        {"id": 2, "category": "alert", "importance": 5, "title": "«Тревога в городе»"},
+        {"id": 9, "category": "alert", "importance": 5, "title": "Выдуманная"},
+        {"id": 2, "category": "alert", "importance": 5, "title": "Повтор"},
+        {"id": 3, "category": "rules", "importance": 4, "title": "  "},
+        {"id": 1, "category": "rules", "importance": 4, "title": "Отключение воды"},
     ]}
     assert _pick(answer, NEWS) == [{"id": 2, "title": "Тревога в городе"}, {"id": 1, "title": "Отключение воды"}]
 
 
+def test_pick_drops_ads_minor_and_unimportant():
+    answer = {"items": [
+        {"id": 1, "category": "ad", "importance": 5, "title": "Подключите карту дронов"},
+        {"id": 2, "category": "markets", "importance": 4, "title": "Акции упали"},
+        {"id": 3, "category": "state", "importance": 2, "title": "Реформа образования"},
+    ]}
+    assert _pick(answer, NEWS) == []
+
+
+def test_promo_post_with_invite_links():
+    promo = '<a href="https://t.me/+XboBOerPk">Київ</a> <a href="https://t.me/+Cyq5xdbM">Львів</a>'
+    assert main._is_promo(promo)
+    assert not main._is_promo('Новость <a href="https://t.me/+XboBOerPk">канал</a> @banksta')
+    assert not main._is_promo(None)
+
+
+def test_pick_is_sorted_by_importance():
+    answer = {"items": [
+        {"id": 1, "category": "rules", "importance": 3, "title": "Тарифы"},
+        {"id": 2, "category": "alert", "importance": 5, "title": "Тревога"},
+        {"id": 3, "category": "services", "importance": 3, "title": "Нет воды"},
+    ]}
+    assert [x["id"] for x in _pick(answer, NEWS)] == [2, 1, 3]
+
+
 def test_pick_is_cut_to_limit():
-    answer = {"items": [{"id": n, "title": f"Важно {n}"} for n in (3, 1, 2)]}
+    answer = {"items": [{"id": n, "category": "alert", "importance": 5, "title": f"Важно {n}"} for n in (3, 1, 2)]}
     assert [x["id"] for x in _pick(answer, NEWS, limit=2)] == [3, 1]
 
 
