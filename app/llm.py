@@ -590,8 +590,9 @@ HIGHLIGHTS_CATEGORIES = (
 HIGHLIGHTS_KEPT_CATEGORIES = frozenset({"alert", "emergency", "state", "rules", "services", "personal"})
 # Importance is 1..5; less than this is not shown in the block.
 HIGHLIGHTS_MIN_IMPORTANCE = 3
-# Answer budget per news item: every news gets an entry with a title.
-HIGHLIGHTS_TOKENS_PER_ITEM = 60
+# Answer budget per news item: every news gets an entry with a title. A Cyrillic title plus
+# the pretty-printed JSON around it takes ~60-80 tokens, so less cuts the answer off mid-list.
+HIGHLIGHTS_TOKENS_PER_ITEM = 150
 HIGHLIGHTS_SCHEMA = {
     "type": "object",
     "properties": {
@@ -826,9 +827,12 @@ class LLMService:
             error = LLMContextOverflow if CONTEXT_OVERFLOW_RE.search(r.text) else LLMError
             raise error(t("llm.http_error", status=r.status_code, body=r.text[:300]))
         try:
-            content = r.json()["choices"][0]["message"].get("content") or ""
+            choice = r.json()["choices"][0]
+            content = choice["message"].get("content") or ""
         except (KeyError, IndexError, ValueError) as e:
             raise LLMError(t("llm.bad_response", body=r.text[:300])) from e
+        if choice.get("finish_reason") == "length":
+            log.warning("LLM answer cut off at max_tokens=%s", payload["max_tokens"])
         return _clean(content)
 
     async def summarize_preference(self, text: str) -> str:
