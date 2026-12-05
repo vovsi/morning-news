@@ -45,6 +45,14 @@ def test_ongoing_outage_confirmed_again_is_kept_once():
     assert [(i.start, i.post) for i in intervals] == [(at(9, 35), 2)]
 
 
+def test_same_outage_for_house_and_group_comes_once_as_house():
+    intervals = parse_intervals([
+        outage("2026-12-04 09:34", scope="address", kind="emergency", post=8),
+        outage("2026-12-04 09:34", scope="group", kind="emergency", post=17),
+    ])
+    assert [(i.scope, i.post) for i in intervals] == [("address", 8)]
+
+
 def test_off_now_with_expected_on():
     intervals = parse_intervals([outage("2026-12-04 06:00", "2026-12-04 10:30")])
     state = current_state(intervals, at(8))

@@ -157,7 +157,13 @@ def parse_intervals(raw: list | None) -> list[Interval]:
     for i in result:
         if i.end is None and ((i.scope, i.kind) not in ongoing or ongoing[(i.scope, i.kind)].start < i.start):
             ongoing[(i.scope, i.kind)] = i
-    return sorted([*unique.values(), *ongoing.values()], key=lambda i: (i.start, i.end or i.start))
+    # One outage told for the house by one post and for the group by another comes once, as the most specific.
+    same: dict[tuple, Interval] = {}
+    for i in [*unique.values(), *ongoing.values()]:
+        key = (i.start, i.end, i.kind)
+        if key not in same or SCOPE_ORDER[i.scope] < SCOPE_ORDER[same[key].scope]:
+            same[key] = i
+    return sorted(same.values(), key=lambda i: (i.start, i.end or i.start))
 
 
 def _going_on(interval: Interval, now: datetime) -> bool:
