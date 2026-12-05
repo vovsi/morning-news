@@ -270,16 +270,20 @@ def _migrate() -> None:
     show_items_without_rule()
 
 
+# Posts with no text are hidden by no rule: they stay hidden.
+_HAS_TEXT = "(COALESCE(merged_text, '') <> '' OR COALESCE(text_html, '') <> '')"
+
+
 def show_items_without_rule() -> None:
     """Bring back hidden items whose rule was deleted (rule_id became NULL), keeping digest counters in sync."""
     execute(
         "UPDATE digests SET hidden = hidden - c.n, shown = shown + c.n "
         "FROM (SELECT digest_id, COUNT(*) AS n FROM digest_items WHERE decision = ? AND rule_id IS NULL "
-        "GROUP BY digest_id) AS c WHERE digests.id = c.digest_id",
+        f"AND {_HAS_TEXT} GROUP BY digest_id) AS c WHERE digests.id = c.digest_id",
         (Decision.HIDE,),
     )
     execute(
-        "UPDATE digest_items SET decision = ?, reason = NULL WHERE decision = ? AND rule_id IS NULL",
+        f"UPDATE digest_items SET decision = ?, reason = NULL WHERE decision = ? AND rule_id IS NULL AND {_HAS_TEXT}",
         (Decision.SHOW, Decision.HIDE),
     )
 
