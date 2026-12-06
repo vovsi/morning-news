@@ -1517,22 +1517,7 @@ function outageCard(utility, part, report) {
       ? `${esc(t("outage.next_off", { range: fmtRange(part.next_off, part.next_on) }))} · ${esc(fmtLeft(part.next_off))}`
       : esc(t("outage.no_next"));
   }
-  // Past outages are noise; the rest is the full schedule, the next one included.
-  const later = part.outages.filter(o => o.when !== "past");
-  const list = later.length ? `
-    <div class="outage-list-title">${esc(t("outage.schedule"))}</div>
-    <ul class="outage-list">${later.map(o => {
-      const tags = [o.kind !== "schedule" && t(`outage.kind.${o.kind}`), o.scope !== "group" && t(`outage.scope.${o.scope}`)].filter(Boolean);
-      const tip = [
-        [t(`outage.tip.${o.kind}`), o.scope !== "group" && t(`outage.scope.${o.scope}`)].filter(Boolean).join(" · "),
-        o.note,
-        o.when === "now" ? t("outage.tip_now") : t("outage.tip_future", { left: fmtLeft(o.start) }),
-      ].filter(Boolean).join("\n");
-      return `<li class="when-${o.when}" data-tip="${esc(tip)}">
-        <span class="outage-range">${esc(fmtRange(o.start, o.end))}</span>
-        ${tags.length ? `<span class="outage-tags">${esc(tags.join(" · "))}</span>` : ""}
-      </li>`;
-    }).join("")}</ul>` : "";
+  const list = outageSchedule(part, off);
   // Without a group the schedules can't be applied: the one thing the user has to fix.
   const noGroup = utility === "power" && !part.group
     ? `<div class="callout"><i data-lucide="circle-alert"></i><p>${esc(t("outage.group_hint"))}</p></div>` : "";
@@ -1551,6 +1536,72 @@ function outageCard(utility, part, report) {
     </div>
     ${list}${noGroup}${sources}
   </div>`;
+}
+
+/* The day as a scale: a 00–24 bar and a list of on/off stretches, one per day from today to the last known outage. */
+function outageSchedule(part, off) {
+  const now = new Date();
+  const day0 = new Date(now); day0.setHours(0, 0, 0, 0);
+  const plusDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+  let offs = part.outages.filter(o => o.start).map(o => ({
+    s: new Date(o.start), e: o.end ? new Date(o.end) : null, o,
+  }));
+  // Off right now with no outage behind it: still part of the day.
+  if (off && !offs.some(x => x.s <= now && (!x.e || x.e > now))) {
+    offs.push({ s: part.since ? new Date(part.since) : now, e: part.expected_on ? new Date(part.expected_on) : null, o: null });
+  }
+  offs = offs.filter(x => !x.e || x.e > day0).sort((x, y) => x.s - y.s);
+  if (!offs.length) return "";
+  const last = offs.reduce((m, x) => Math.max(m, +(x.e || plusDays(x.s, 1))), 0);
+  const days = [];
+  for (let d = day0; +d < last && days.length < 7; d = plusDays(d, 1)) days.push(d);
+
+  const tipOf = x => !x.o ? "" : [
+    [t(`outage.tip.${x.o.kind}`), x.o.scope !== "group" && t(`outage.scope.${x.o.scope}`)].filter(Boolean).join(" · "),
+    x.o.note,
+  ].filter(Boolean).join("\n");
+  const hhmm = (d, end) => end && d.getHours() === 0 && d.getMinutes() === 0 ? "24:00" : fmtTime(d.toISOString());
+
+  return days.map(d0 => {
+    const d1 = plusDays(d0, 1);
+    // Merge the day's outages into off stretches, the gaps between them are on.
+    const segs = [];
+    for (const x of offs) {
+      const s = new Date(Math.max(x.s, d0)), e = new Date(Math.min(x.e || d1, d1));
+      if (e <= d0 || s >= d1 || e <= s) continue;
+      const prev = segs[segs.length - 1];
+      if (prev && s <= prev.e) { if (e > prev.e) prev.e = e; prev.open ||= !x.e; prev.tips.push(tipOf(x)); }
+      else segs.push({ s, e, open: !x.e, tips: [tipOf(x)] });
+    }
+    const all = [];
+    let cur = d0;
+    for (const g of segs) {
+      if (g.s > cur) all.push({ s: cur, e: g.s, on: true });
+      all.push({ ...g, on: false });
+      cur = g.e;
+    }
+    if (cur < d1) all.push({ s: cur, e: d1, on: true });
+    const pct = v => ((v - d0) / 864e5 * 100).toFixed(3);
+    const nowIn = now >= d0 && now < d1;
+    const bar = `<div class="outage-scale">
+        ${all.map(g => `<span class="${g.on ? "on" : "off"}${g.e <= now ? " past" : ""}" style="left:${pct(g.s)}%;width:${(pct(g.e) - pct(g.s)).toFixed(3)}%"></span>`).join("")}
+        ${nowIn ? `<i class="now" style="left:${pct(now)}%"></i>` : ""}
+      </div>
+      <div class="outage-ticks"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>`;
+    const rows = all.map(g => {
+      const state = g.e <= now ? "past" : g.s <= now ? "now" : "future";
+      const tip = g.on ? "" : [...new Set(g.tips.filter(Boolean))].join("\n");
+      return `<li class="${g.on ? "is-on" : "is-off"} when-${state}"${tip ? ` data-tip="${esc(tip)}"` : ""}>
+        <span class="outage-range">${esc(hhmm(g.s))} — ${esc(g.open && !g.on ? "?" : hhmm(g.e, true))}</span>
+        <span class="outage-tags">${esc(t(g.on ? "outage.seg_on" : "outage.seg_off"))}${state === "now" ? ` · ${esc(t("outage.seg_now"))}` : ""}</span>
+      </li>`;
+    }).join("");
+    return `<div class="outage-day">
+      <div class="outage-list-title">${esc(dayKey(d0) === dayKey(now) ? t("outage.schedule") : dayLabel(d0))}</div>
+      ${bar}
+      <ul class="outage-list">${rows}</ul>
+    </div>`;
+  }).join("");
 }
 
 async function analyzeOutages(button) {

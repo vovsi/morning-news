@@ -440,6 +440,8 @@ textarea { resize: vertical; }
 .outage-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
 .outage-card { --state: var(--muted); display: flex; flex-direction: column; gap: 14px; }
 .outage-card.state-on { --state: var(--ok); }
+.outage-card.util-power { --state-on: #eab308; }
+.outage-card.util-water { --state-on: #0ea5e9; }
 .outage-card.util-power.state-on { --state: #eab308; }
 .outage-card.util-water.state-on { --state: #0ea5e9; }
 .outage-card.state-off { --state: var(--danger); }
@@ -454,11 +456,21 @@ textarea { resize: vertical; }
 .outage-state { font-size: 20px; font-weight: 700; color: var(--state); line-height: 1.2; }
 .outage-when { margin-top: 2px; font-size: 14px; color: var(--muted); }
 .small { font-size: 13px; }
-.outage-list-title { font-size: 13px; color: var(--muted); margin-bottom: -8px; }
+.outage-day { display: flex; flex-direction: column; gap: 8px; }
+.outage-list-title { font-size: 13px; color: var(--muted); }
+.outage-scale { position: relative; height: 12px; border-radius: 6px; overflow: hidden; background: var(--border); }
+.outage-scale span { position: absolute; top: 0; bottom: 0; }
+.outage-scale span.on { background: var(--state-on, #eab308); }
+.outage-scale span.off { background: var(--accent); }
+.outage-scale span.past { opacity: .35; }
+.outage-scale .now { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--text); }
+.outage-ticks { display: flex; justify-content: space-between; margin-top: -4px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.outage-list li.is-on .outage-range { color: var(--text); }
+.outage-list li.is-off .outage-range { color: var(--accent); }
+.outage-list li.is-off.when-now .outage-range { color: var(--danger); }
+.outage-list li.when-past { opacity: .45; }
 .outage-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
 .outage-list li { display: flex; flex-wrap: wrap; gap: 4px 10px; }
-.outage-list li.when-now .outage-range { color: var(--danger); }
-.outage-list li.when-future .outage-range { color: var(--accent); }
 .outage-list li[data-tip] { position: relative; align-self: flex-start; cursor: help; }
 .outage-list li[data-tip]::after {
   content: attr(data-tip); white-space: pre-line; position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 10;
