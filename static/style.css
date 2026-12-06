@@ -454,6 +454,7 @@ textarea { resize: vertical; }
 .outage-state { font-size: 20px; font-weight: 700; color: var(--state); line-height: 1.2; }
 .outage-when { margin-top: 2px; font-size: 14px; color: var(--muted); }
 .small { font-size: 13px; }
+.outage-list-title { font-size: 13px; color: var(--muted); margin-bottom: -8px; }
 .outage-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
 .outage-list li { display: flex; flex-wrap: wrap; gap: 4px 10px; }
 .outage-list li.when-now .outage-range { color: var(--danger); }

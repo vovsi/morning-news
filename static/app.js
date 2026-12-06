@@ -1520,6 +1520,7 @@ function outageCard(utility, part, report) {
   // Past outages are noise, and the next one is already in the "when" line.
   const later = part.outages.filter(o => o.when !== "past" && (off || o.start !== part.next_off));
   const list = later.length ? `
+    <div class="outage-list-title">${esc(t(off ? "outage.list_off" : "outage.list_on"))}</div>
     <ul class="outage-list">${later.map(o => {
       const tags = [o.kind !== "schedule" && t(`outage.kind.${o.kind}`), o.scope !== "group" && t(`outage.scope.${o.scope}`)].filter(Boolean);
       const tip = [
