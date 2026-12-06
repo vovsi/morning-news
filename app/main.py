@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import archive, db, feedback, outages
+from . import archive, db, feedback, outages, weekly
 from .config import settings
 from .db import ChannelState, Decision, DigestStatus, FastFilter, ItemRestored, RuleKind, RuleState, SettingKey, Utility
 from .digest import DigestError, DigestRunner, item_text, plain_text
@@ -30,6 +30,7 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 telegram = TelegramService()
 llm = LLMService()
 runner = DigestRunner(telegram, llm)
+weekly_runner = weekly.WeeklyRunner(llm)
 
 
 @asynccontextmanager
@@ -55,6 +56,7 @@ app = FastAPI(title="Morning News", version="1.0", lifespan=lifespan, dependenci
 @app.exception_handler(LLMError)
 @app.exception_handler(DigestError)
 @app.exception_handler(outages.OutageError)
+@app.exception_handler(weekly.WeeklyError)
 async def known_error_handler(_: Request, exc: Exception):
     return JSONResponse(status_code=400, content={"detail": str(exc)})
 
@@ -829,6 +831,28 @@ async def digests_reset():
     db.execute("UPDATE channels SET fetched_until = NULL")
     shutil.rmtree(settings.media_dir / "digests", ignore_errors=True)
     return {"ok": True}
+
+
+# ---------- weekly digest ----------
+
+def _weekly_payload() -> dict:
+    since, until = weekly.week_bounds()
+    return {
+        "week_from": int(since.timestamp()), "now": int(until.timestamp()),
+        "report": weekly.latest_report(since), **weekly_runner.state(),
+    }
+
+
+@app.get("/api/weekly", summary="Weekly digest of the current week (last saved) and the state of its build")
+async def weekly_get():
+    return _weekly_payload()
+
+
+@app.post("/api/weekly", summary="Build the weekly digest: 3 main shifts of the week and their impact on IT")
+async def weekly_build():
+    """Runs in the background: the state and the result come from GET /api/weekly."""
+    weekly_runner.start()
+    return _weekly_payload()
 
 
 # ---------- news archive (read-only: news can't be deleted) ----------

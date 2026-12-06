@@ -133,6 +133,39 @@ PROMPTS: dict[str, dict] = {
             "Пиши на языке постов; если посты на разных языках — на русском. Ответь только текстом новости."
         ),
         "source_post": "ПОСТ {n} (канал «{channel}»)",
+        "weekly_map": (
+            "Ты аналитик, который готовит недельный обзор новостей для IT-специалиста. "
+            "Дана часть новостей за неделю (дата, канал, текст). "
+            "Выпиши значимые события и сдвиги: решения власти, экономика, рынки, технологии, ИИ, "
+            "кибербезопасность, регулирование, крупные события войны и в мире — всё, что может изменить "
+            "условия жизни и работы. Отбрось информационный шум: рекламу, самопиар, мнения и заявления без "
+            "решений, курьёзы, мелкие и местные происшествия, повторы. "
+            "Одинаковые события объединяй в один пункт. До 12 пунктов, каждый с новой строки и с «• » в начале: "
+            "дата, суть одним-двумя предложениями с конкретными фактами и цифрами из текста. "
+            "Пиши на русском. Если значимого нет — ответь «—»."
+        ),
+        "weekly": (
+            "Ты аналитик, который готовит недельный обзор для IT-специалиста. "
+            "Дана выжимка значимых событий из новостей за эту неделю (из базы уже загруженных новостей). "
+            "Выдели 3 главных сдвига за эту неделю, отбрось информационный шум и оцени, как это повлияет "
+            "на IT в будущем: через неделю, через месяц, через год. "
+            "Сдвиг — это изменение, а не отдельный инцидент: опирайся на несколько событий, если они "
+            "складываются в тенденцию. Только факты из выжимки, без выдумок.\n"
+            "Пиши просто и понятно, как умному другу: короткие предложения, обычные слова, без канцелярита, "
+            "пафоса и общих фраз («системный кризис», «трансформирует», «фундаментальный»). "
+            "Оценки влияния — конкретные и трезвые: что изменится для разработчиков, компаний, рынка труда, "
+            "инфраструктуры. Пиши на русском.\n"
+            "Для каждого сдвига:\n"
+            "title — суть, до 8 слов;\n"
+            "summary — что произошло, одно-два коротких предложения (до 30 слов);\n"
+            "facts — 2–3 ключевых факта из новостей, каждый до 12 слов, с цифрами и названиями;\n"
+            "week, month, year — влияние на IT на этом горизонте, одно короткое предложение (до 20 слов).\n"
+            "noise — одно короткое предложение: что отброшено как шум.\n"
+            "Ответь строго JSON: {\"shifts\": [{\"title\": \"…\", \"summary\": \"…\", \"facts\": [\"…\"], "
+            "\"week\": \"…\", \"month\": \"…\", \"year\": \"…\"}], \"noise\": \"…\"}."
+        ),
+        "weekly_entry": "[{date}] канал «{channel}»",
+        "weekly_notes": "ВЫЖИМКА СОБЫТИЙ НЕДЕЛИ",
         "highlights": (
             "Ты разбираешь новостную ленту для человека, у которого нет времени читать всё. "
             "Даны новости (номер в квадратных скобках, канал, текст) и, если есть, сведения о пользователе.\n"
@@ -374,6 +407,39 @@ PROMPTS: dict[str, dict] = {
             "Reply with the news text only."
         ),
         "source_post": "POST {n} (channel “{channel}”)",
+        "weekly_map": (
+            "You are an analyst preparing a weekly news review for an IT professional. "
+            "You get a part of this week's news (date, channel, text). "
+            "List the significant events and shifts: government decisions, economy, markets, technology, AI, "
+            "cybersecurity, regulation, major war and world events — anything that may change the conditions "
+            "of life and work. Drop the noise: ads, self-promotion, opinions and statements with no decision, "
+            "curiosities, small and local incidents, repeats. "
+            "Merge identical events into one point. Up to 12 points, each on a new line starting with “• ”: "
+            "the date, the gist in one or two sentences with concrete facts and figures from the text. "
+            "Write in English. If nothing is significant, reply “—”."
+        ),
+        "weekly": (
+            "You are an analyst preparing a weekly review for an IT professional. "
+            "You get a digest of the significant events from this week's news (from the already loaded news). "
+            "Pick the 3 main shifts of this week, drop the information noise and assess how they will affect "
+            "IT in the future: in a week, in a month, in a year. "
+            "A shift is a change, not a single incident: build on several events when they add up to a trend. "
+            "Only facts from the digest, nothing made up.\n"
+            "Write simply and clearly, as to a smart friend: short sentences, plain words, no jargon, "
+            "no pathos and no generic phrases (“systemic crisis”, “transforms”, “fundamental”). "
+            "Impact assessments are concrete and sober: what changes for developers, companies, the job market, "
+            "infrastructure. Write in English.\n"
+            "For each shift:\n"
+            "title — the gist, up to 8 words;\n"
+            "summary — what happened, one or two short sentences (up to 30 words);\n"
+            "facts — 2–3 key facts from the news, up to 12 words each, with figures and names;\n"
+            "week, month, year — the impact on IT on that horizon, one short sentence (up to 20 words).\n"
+            "noise — one short sentence on what was dropped as noise.\n"
+            "Reply strictly with JSON: {\"shifts\": [{\"title\": \"…\", \"summary\": \"…\", \"facts\": [\"…\"], "
+            "\"week\": \"…\", \"month\": \"…\", \"year\": \"…\"}], \"noise\": \"…\"}."
+        ),
+        "weekly_entry": "[{date}] channel “{channel}”",
+        "weekly_notes": "DIGEST OF THE WEEK'S EVENTS",
         "highlights": (
             "You sort a news feed for a person who has no time to read it all. "
             "You get the news (number in square brackets, channel, text) and, if any, information about the user.\n"
@@ -629,6 +695,34 @@ HIGHLIGHTS_SCHEMA = {
 }
 # Text of each news item given to the "Most important" pick is halved down to this on context overflow.
 HIGHLIGHTS_MIN_ITEM_CHARS = 150
+
+# Weekly digest: 3 main shifts of the week and their impact on IT.
+WEEKLY_SHIFTS = 3
+WEEKLY_SHIFT_FIELDS = ("title", "summary", "week", "month", "year")
+WEEKLY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "shifts": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    **{field: {"type": "string"} for field in WEEKLY_SHIFT_FIELDS},
+                    "facts": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": [*WEEKLY_SHIFT_FIELDS, "facts"],
+                "additionalProperties": False,
+            },
+        },
+        "noise": {"type": "string"},
+    },
+    "required": ["shifts", "noise"],
+    "additionalProperties": False,
+}
+WEEKLY_MAX_TOKENS = 3072
+WEEKLY_MAX_FACTS = 3
+# The map step's answer when a part of the news has nothing significant.
+WEEKLY_NOTHING = ("—", "-")
 
 
 # Most specific first. "unaddressed" ("whoever has no power now") is kept only if the user's group schedule
@@ -1049,6 +1143,53 @@ class LLMService:
         # Stable: equally important news keep the LLM's order.
         result.sort(key=lambda r: -r.pop("importance"))
         return result[:limit]
+
+    async def weekly_notes(self, entries: list[str]) -> str:
+        """Significant events of a part of the week's news, as "• " lines; empty when there are none.
+
+        A part that does not fit into the model context is split in two; a single news is cut.
+        """
+        p = _prompts()
+        try:
+            notes = await self.chat(p["weekly_map"], "\n\n".join(entries))
+        except LLMContextOverflow:
+            if len(entries) == 1:
+                if len(entries[0]) <= MIN_POST_CHARS:
+                    raise
+                return await self.weekly_notes([entries[0][:len(entries[0]) // 2]])
+            middle = len(entries) // 2
+            log.info("context overflow, weekly part of %s news split in two", len(entries))
+            first = await self.weekly_notes(entries[:middle])
+            second = await self.weekly_notes(entries[middle:])
+            return "\n".join(part for part in (first, second) if part)
+        notes = notes.strip()
+        return "" if notes in WEEKLY_NOTHING else notes
+
+    async def weekly_shifts(self, notes: str) -> dict:
+        """{"shifts": [{"title", "summary", "facts", "week", "month", "year"}], "noise"} from the week's event notes."""
+        p = _prompts()
+        raw = await self.chat(p["weekly"], f"{p['weekly_notes']}:\n{notes}", WEEKLY_SCHEMA, max_tokens=WEEKLY_MAX_TOKENS)
+        match = JSON_RE.search(raw)
+        try:
+            answer = json.loads(match.group(0) if match else raw)
+            shifts = answer["shifts"]
+        except (ValueError, TypeError, KeyError) as e:
+            raise LLMError(t("llm.parse_failed", error=raw[:200])) from e
+        result = []
+        for shift in shifts if isinstance(shifts, list) else []:
+            if not isinstance(shift, dict):
+                continue
+            entry = {field: str(shift.get(field) or "").strip().strip(QUOTES).strip() for field in WEEKLY_SHIFT_FIELDS}
+            facts = shift.get("facts")
+            entry["facts"] = [
+                fact for fact in (str(f).strip().strip(QUOTES).strip() for f in (facts if isinstance(facts, list) else []))
+                if fact
+            ][:WEEKLY_MAX_FACTS]
+            if entry["title"]:
+                result.append(entry)
+        if not result:
+            raise LLMError(t("llm.parse_failed", error=raw[:200]))
+        return {"shifts": result[:WEEKLY_SHIFTS], "noise": str(answer.get("noise") or "").strip()}
 
     async def analyze_outages(
         self, utility: str, profile: str, group: str | None, now: str, posts: list[dict],

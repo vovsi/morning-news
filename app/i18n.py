@@ -158,6 +158,19 @@ MESSAGES: dict[str, dict[str, str]] = {
         Lang.EN: "Digest not found",
         Lang.RU: "Сводка не найдена",
     },
+    # weekly digest
+    "weekly.running": {
+        Lang.EN: "The weekly digest is already being built",
+        Lang.RU: "Недельный дайджест уже собирается",
+    },
+    "weekly.no_news": {
+        Lang.EN: "No news loaded this week — get the news first",
+        Lang.RU: "За эту неделю новостей нет — сначала получите новости",
+    },
+    "weekly.no_events": {
+        Lang.EN: "The AI found nothing significant in this week's news",
+        Lang.RU: "Нейросеть не нашла в новостях недели ничего значимого",
+    },
     # LM Studio
     "llm.unavailable_url": {
         Lang.EN: "LM Studio is unavailable ({url}): {error}",

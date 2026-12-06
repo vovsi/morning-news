@@ -50,6 +50,10 @@ class Settings:
     highlights_max: int = max(1, _int("HIGHLIGHTS_MAX", 5))
     highlights_item_chars: int = max(150, _int("HIGHLIGHTS_ITEM_CHARS", 600))
 
+    # Weekly digest: how much of each news goes to the AI, and how many characters of news go in one request.
+    weekly_news_chars: int = max(100, _int("WEEKLY_NEWS_CHARS", 280))
+    weekly_part_chars: int = max(2000, _int("WEEKLY_PART_CHARS", 12000))
+
     # Outages page: how far back the channels are read, and how much of their text goes to the AI.
     outage_lookback_hours: int = max(1, _int("OUTAGE_LOOKBACK_HOURS", 24))
     outage_max_chars: int = max(2000, _int("OUTAGE_MAX_CHARS", 9000))

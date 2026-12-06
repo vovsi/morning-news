@@ -48,6 +48,7 @@
         <button class="btn ghost" id="btn-reset" data-i18n-title="hero.reset_title"><i data-lucide="rotate-ccw"></i><span data-i18n="hero.reset"></span></button>
         <button class="btn ghost" id="btn-refilter" data-i18n-title="hero.refilter_title"><i data-lucide="list-filter"></i><span data-i18n="hero.refilter"></span></button>
         <button class="btn ghost" id="btn-period" data-i18n-title="period.pick_title"><i data-lucide="calendar-range"></i><span data-i18n="period.pick"></span></button>
+        <button class="btn ghost" id="btn-weekly" data-i18n-title="weekly.button_title"><i data-lucide="calendar-days"></i><span data-i18n="weekly.button"></span></button>
         <button class="btn primary" id="btn-build"><i data-lucide="sparkles"></i><span data-i18n="hero.build"></span></button>
       </div>
       <div class="highlights hidden" id="highlights"></div>
@@ -274,6 +275,16 @@
       <button class="icon-btn" data-close><i data-lucide="x"></i></button>
     </div>
     <div id="news-body"></div>
+  </div>
+</div>
+
+<div class="modal hidden" id="weekly-modal">
+  <div class="modal-box card weekly-box" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <h3><i data-lucide="calendar-days"></i> <span data-i18n="weekly.title"></span></h3>
+      <button class="icon-btn" data-close><i data-lucide="x"></i></button>
+    </div>
+    <div id="weekly-body"></div>
   </div>
 </div>
 

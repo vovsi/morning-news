@@ -60,6 +60,11 @@ class Utility:
     ALL = (POWER, WATER)
 
 
+class TrendQuery:
+    """What a saved report in archive.trend_reports is."""
+    WEEKLY = "weekly_shifts"  # weekly digest: 3 main shifts of the week and their impact on IT
+
+
 class ItemRestored:
     NO = 0
     YES = 1  # user pressed "Wrongly hidden"

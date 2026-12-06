@@ -490,3 +490,27 @@ textarea { resize: vertical; }
 .outage-group { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
 .outage-group p { margin: 0; }
 #news-body .source-media img { height: auto; max-height: 420px; max-width: 100%; }
+
+/* ---------- weekly digest ---------- */
+.weekly-box { width: min(820px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; }
+#weekly-body { overflow-y: auto; min-height: 0; }
+.weekly-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+.weekly-state { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.weekly-state svg.lucide { width: 16px; height: 16px; flex-shrink: 0; }
+.weekly-shift { border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 12px; padding: 14px 16px; margin: 14px 0; }
+.weekly-shift h4 { display: flex; gap: 10px; align-items: center; margin: 0 0 8px; font-size: 17px; line-height: 1.3; }
+.weekly-n {
+  flex-shrink: 0; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+  background: var(--accent); color: #fff; font-size: 14px; font-weight: 700;
+}
+.weekly-summary { margin: 0 0 8px; }
+.weekly-facts { margin: 0 0 12px; padding-left: 20px; font-size: 14px; color: var(--muted); }
+.weekly-facts li { margin: 2px 0; }
+.weekly-facts li::marker { color: var(--accent); }
+.weekly-impact { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; font-size: 14px; line-height: 1.4; }
+.weekly-horizon { padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }
+.weekly-horizon-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--accent); }
+.weekly-horizon-head svg.lucide { width: 14px; height: 14px; }
+.weekly-noise { display: flex; gap: 8px; font-size: 13px; color: var(--muted); margin: 4px 0 0; }
+.weekly-noise svg.lucide { width: 16px; height: 16px; flex-shrink: 0; margin-top: 1px; }
+@media (max-width: 640px) { .weekly-impact { grid-template-columns: 1fr; } }

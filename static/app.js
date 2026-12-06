@@ -421,6 +421,89 @@ function renderHighlights() {
   icons();
 }
 
+/* ---------------- weekly digest: 3 main shifts of the week and their impact on IT ---------------- */
+
+const WEEKLY_POLL_MS = 2000;
+const weekly = { data: null, error: null, timer: null };
+const WEEKLY_HORIZONS = [{ key: "week", icon: "timer" }, { key: "month", icon: "calendar" }, { key: "year", icon: "telescope" }];
+
+const fmtUnix = (ts, opts) => new Date(ts * 1000).toLocaleString(LOCALE, opts);
+
+async function openWeekly() {
+  $("#weekly-modal").classList.remove("hidden");
+  weekly.error = null;
+  if (!weekly.data) $("#weekly-body").innerHTML = `<div class="weekly-state"><i data-lucide="loader-circle" class="spin"></i>${esc(t("weekly.loading"))}</div>`;
+  icons();
+  await loadWeekly();
+  if (weekly.data && !weekly.data.report && !weekly.data.running && !weekly.data.error) buildWeekly();
+}
+
+function closeWeekly() {
+  $("#weekly-modal").classList.add("hidden");
+}
+
+async function loadWeekly() {
+  clearTimeout(weekly.timer);
+  try {
+    weekly.data = await api("GET", "/api/weekly");
+  } catch (e) {
+    weekly.error = e.message;
+  }
+  renderWeekly();
+  if (weekly.data?.running) weekly.timer = setTimeout(loadWeekly, WEEKLY_POLL_MS);
+}
+
+async function buildWeekly() {
+  weekly.error = null;
+  try {
+    weekly.data = await api("POST", "/api/weekly");
+  } catch (e) {
+    weekly.error = e.message;
+  }
+  renderWeekly();
+  if (weekly.data?.running) {
+    clearTimeout(weekly.timer);
+    weekly.timer = setTimeout(loadWeekly, WEEKLY_POLL_MS);
+  }
+}
+
+function renderWeekly() {
+  const d = weekly.data;
+  const report = d?.report;
+  const error = weekly.error || d?.error;
+  const parts = [];
+  if (d?.running) {
+    parts.push(`<div class="callout"><i data-lucide="loader-circle" class="spin"></i><div>
+      <b>${esc(t("weekly.building", { done: d.done, total: d.total }))}</b>
+      <div class="muted">${esc(t("weekly.building_hint"))}</div></div></div>`);
+  } else if (error) {
+    parts.push(`<div class="weekly-state"><i data-lucide="circle-alert"></i><span>${esc(error)}</span></div>`);
+  }
+  const button = d?.running ? "" : `<button class="btn small" data-weekly-build><i data-lucide="${report ? "rotate-cw" : "sparkles"}"></i>${esc(t(report ? "weekly.rebuild" : "weekly.build"))}</button>`;
+  if (report) {
+    const meta = t("weekly.meta", {
+      from: fmtUnix(report.period_from, { day: "numeric", month: "long" }),
+      news: report.news_count,
+      at: fmtUnix(report.created_at, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }),
+    });
+    parts.push(`<div class="weekly-meta"><span class="muted">${esc(meta)}</span>${button}</div>`);
+    parts.push(report.shifts.map((x, n) => `<section class="weekly-shift">
+      <h4><span class="weekly-n">${n + 1}</span><span>${esc(x.title)}</span></h4>
+      ${x.summary ? `<p class="weekly-summary">${esc(x.summary)}</p>` : ""}
+      ${x.facts?.length ? `<ul class="weekly-facts">${x.facts.map(f => `<li>${esc(f)}</li>`).join("")}</ul>` : ""}
+      <div class="weekly-impact">
+        ${WEEKLY_HORIZONS.filter(h => x[h.key]).map(h => `<div class="weekly-horizon">
+          <div class="weekly-horizon-head"><i data-lucide="${h.icon}"></i>${esc(t(`weekly.${h.key}`))}</div>
+          <div>${esc(x[h.key])}</div></div>`).join("")}
+      </div></section>`).join(""));
+    if (report.noise) parts.push(`<p class="weekly-noise"><i data-lucide="filter-x"></i><span><b>${esc(t("weekly.noise"))}:</b> ${esc(report.noise)}</span></p>`);
+  } else if (d && !d.running) {
+    parts.push(`<div class="weekly-meta"><span class="muted">${esc(t("weekly.empty"))}</span>${button}</div>`);
+  }
+  $("#weekly-body").innerHTML = parts.join("");
+  icons();
+}
+
 /* The full news in a window; opening it counts as reading it. */
 function openNews(id) {
   const item = findItem(id);
@@ -1690,6 +1773,7 @@ function bind() {
   $(".brand").onclick = reloadFeed;
   $$(".side-tab").forEach(t => t.onclick = () => showPanel(t.dataset.panel));
   $("#btn-build").onclick = buildDigest;
+  $("#btn-weekly").onclick = openWeekly;
   $("#btn-period").onclick = () => togglePeriodPicker(true);
   $("#period-clear").onclick = () => togglePeriodPicker(false);
   $("#period-from").onchange = onPeriodChange;
@@ -1772,6 +1856,10 @@ function bind() {
     const spoiler = e.target.closest(".spoiler");
     if (spoiler) spoiler.classList.add("open");
   };
+  $("#weekly-modal").onclick = e => {
+    if (e.target.id === "weekly-modal" || e.target.closest("[data-close]")) return closeWeekly();
+    if (e.target.closest("[data-weekly-build]")) buildWeekly();
+  };
   $("#lightbox").onclick = () => $("#lightbox").classList.add("hidden");
   document.onkeydown = e => {
     if (e.key === "Escape") {
@@ -1779,6 +1867,7 @@ function bind() {
       if (!$("#lightbox").classList.contains("hidden")) return $("#lightbox").classList.add("hidden");
       closeSources();
       closeNews();
+      closeWeekly();
       $("#modal").classList.add("hidden");
       closeDislikeMenu();
       closeRuleModal();
