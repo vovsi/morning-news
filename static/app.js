@@ -495,7 +495,11 @@ function renderWeekly() {
         ${WEEKLY_HORIZONS.filter(h => x[h.key]).map(h => `<div class="weekly-horizon">
           <div class="weekly-horizon-head"><i data-lucide="${h.icon}"></i>${esc(t(`weekly.${h.key}`))}</div>
           <div>${esc(x[h.key])}</div></div>`).join("")}
-      </div></section>`).join(""));
+      </div>
+      ${x.actions?.length ? `<div class="weekly-actions">
+        <div class="weekly-actions-head"><i data-lucide="list-checks"></i>${esc(t("weekly.actions"))}</div>
+        <ul>${x.actions.map(a => `<li><i data-lucide="circle-check"></i><span>${esc(a)}</span></li>`).join("")}</ul>
+      </div>` : ""}</section>`).join(""));
     if (report.noise) parts.push(`<p class="weekly-noise"><i data-lucide="filter-x"></i><span><b>${esc(t("weekly.noise"))}:</b> ${esc(report.noise)}</span></p>`);
   } else if (d && !d.running) {
     parts.push(`<div class="weekly-meta"><span class="muted">${esc(t("weekly.empty"))}</span>${button}</div>`);

@@ -159,10 +159,13 @@ PROMPTS: dict[str, dict] = {
             "title — суть, до 8 слов;\n"
             "summary — что произошло, одно-два коротких предложения (до 30 слов);\n"
             "facts — 2–3 ключевых факта из новостей, каждый до 12 слов, с цифрами и названиями;\n"
-            "week, month, year — влияние на IT на этом горизонте, одно короткое предложение (до 20 слов).\n"
+            "week, month, year — влияние на IT на этом горизонте, одно короткое предложение (до 20 слов);\n"
+            "actions — 2–3 конкретных шага, что пользователь может сделать уже сейчас исходя из этого сдвига "
+            "(проверить, изучить, обновить, перенести, заложить в планы…), каждый до 15 слов, начинается с глагола; "
+            "учитывай сведения о пользователе, если они есть; без банальностей вроде «следите за новостями».\n"
             "noise — одно короткое предложение: что отброшено как шум.\n"
             "Ответь строго JSON: {\"shifts\": [{\"title\": \"…\", \"summary\": \"…\", \"facts\": [\"…\"], "
-            "\"week\": \"…\", \"month\": \"…\", \"year\": \"…\"}], \"noise\": \"…\"}."
+            "\"week\": \"…\", \"month\": \"…\", \"year\": \"…\", \"actions\": [\"…\"]}], \"noise\": \"…\"}."
         ),
         "weekly_entry": "[{date}] канал «{channel}»",
         "weekly_notes": "ВЫЖИМКА СОБЫТИЙ НЕДЕЛИ",
@@ -433,10 +436,13 @@ PROMPTS: dict[str, dict] = {
             "title — the gist, up to 8 words;\n"
             "summary — what happened, one or two short sentences (up to 30 words);\n"
             "facts — 2–3 key facts from the news, up to 12 words each, with figures and names;\n"
-            "week, month, year — the impact on IT on that horizon, one short sentence (up to 20 words).\n"
+            "week, month, year — the impact on IT on that horizon, one short sentence (up to 20 words);\n"
+            "actions — 2–3 concrete steps the user can take right now because of this shift "
+            "(check, learn, update, move, plan for…), up to 15 words each, starting with a verb; "
+            "take the information about the user into account if any; no platitudes like “follow the news”.\n"
             "noise — one short sentence on what was dropped as noise.\n"
             "Reply strictly with JSON: {\"shifts\": [{\"title\": \"…\", \"summary\": \"…\", \"facts\": [\"…\"], "
-            "\"week\": \"…\", \"month\": \"…\", \"year\": \"…\"}], \"noise\": \"…\"}."
+            "\"week\": \"…\", \"month\": \"…\", \"year\": \"…\", \"actions\": [\"…\"]}], \"noise\": \"…\"}."
         ),
         "weekly_entry": "[{date}] channel “{channel}”",
         "weekly_notes": "DIGEST OF THE WEEK'S EVENTS",
@@ -699,6 +705,8 @@ HIGHLIGHTS_MIN_ITEM_CHARS = 150
 # Weekly digest: 3 main shifts of the week and their impact on IT.
 WEEKLY_SHIFTS = 3
 WEEKLY_SHIFT_FIELDS = ("title", "summary", "week", "month", "year")
+# Lists of short lines: key facts from the news, steps the user can take.
+WEEKLY_LIST_FIELDS = ("facts", "actions")
 WEEKLY_SCHEMA = {
     "type": "object",
     "properties": {
@@ -708,9 +716,9 @@ WEEKLY_SCHEMA = {
                 "type": "object",
                 "properties": {
                     **{field: {"type": "string"} for field in WEEKLY_SHIFT_FIELDS},
-                    "facts": {"type": "array", "items": {"type": "string"}},
+                    **{field: {"type": "array", "items": {"type": "string"}} for field in WEEKLY_LIST_FIELDS},
                 },
-                "required": [*WEEKLY_SHIFT_FIELDS, "facts"],
+                "required": [*WEEKLY_SHIFT_FIELDS, *WEEKLY_LIST_FIELDS],
                 "additionalProperties": False,
             },
         },
@@ -720,7 +728,7 @@ WEEKLY_SCHEMA = {
     "additionalProperties": False,
 }
 WEEKLY_MAX_TOKENS = 3072
-WEEKLY_MAX_FACTS = 3
+WEEKLY_MAX_LIST = 3
 # The map step's answer when a part of the news has nothing significant.
 WEEKLY_NOTHING = ("—", "-")
 
@@ -1165,10 +1173,11 @@ class LLMService:
         notes = notes.strip()
         return "" if notes in WEEKLY_NOTHING else notes
 
-    async def weekly_shifts(self, notes: str) -> dict:
-        """{"shifts": [{"title", "summary", "facts", "week", "month", "year"}], "noise"} from the week's event notes."""
+    async def weekly_shifts(self, notes: str, profile: str | None = None) -> dict:
+        """{"shifts": [{"title", "summary", "facts", "week", "month", "year", "actions"}], "noise"} from the week's notes."""
         p = _prompts()
-        raw = await self.chat(p["weekly"], f"{p['weekly_notes']}:\n{notes}", WEEKLY_SCHEMA, max_tokens=WEEKLY_MAX_TOKENS)
+        user = f"{_profile_block(profile)}{p['weekly_notes']}:\n{notes}"
+        raw = await self.chat(p["weekly"], user, WEEKLY_SCHEMA, max_tokens=WEEKLY_MAX_TOKENS)
         match = JSON_RE.search(raw)
         try:
             answer = json.loads(match.group(0) if match else raw)
@@ -1180,11 +1189,12 @@ class LLMService:
             if not isinstance(shift, dict):
                 continue
             entry = {field: str(shift.get(field) or "").strip().strip(QUOTES).strip() for field in WEEKLY_SHIFT_FIELDS}
-            facts = shift.get("facts")
-            entry["facts"] = [
-                fact for fact in (str(f).strip().strip(QUOTES).strip() for f in (facts if isinstance(facts, list) else []))
-                if fact
-            ][:WEEKLY_MAX_FACTS]
+            for field in WEEKLY_LIST_FIELDS:
+                lines = shift.get(field)
+                entry[field] = [
+                    line for line in (str(x).strip().strip(QUOTES).strip() for x in (lines if isinstance(lines, list) else []))
+                    if line
+                ][:WEEKLY_MAX_LIST]
             if entry["title"]:
                 result.append(entry)
         if not result:

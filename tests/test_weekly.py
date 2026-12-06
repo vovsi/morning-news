@@ -35,13 +35,14 @@ def _service(answer):
 
 def test_shifts_parsed_and_cut_to_three():
     shifts = [{"title": f"«Сдвиг {n}»", "summary": "s", "facts": ["f1", " ", "f2", "f3", "f4"],
-               "week": "w", "month": "m", "year": "y"} for n in range(5)]
+               "week": "w", "month": "m", "year": "y", "actions": ["Проверить", ""]} for n in range(5)]
     shifts.insert(1, {"title": " ", "summary": "", "week": "", "month": "", "year": ""})
     service = _service(json.dumps({"shifts": shifts, "noise": "реклама"}, ensure_ascii=False))
     result = asyncio.run(service.weekly_shifts("• событие"))
     assert [s["title"] for s in result["shifts"]] == ["Сдвиг 0", "Сдвиг 1", "Сдвиг 2"]
     assert result["noise"] == "реклама"
     assert result["shifts"][0]["facts"] == ["f1", "f2", "f3"]
+    assert result["shifts"][0]["actions"] == ["Проверить"]
 
 
 def test_shifts_without_any_raise():
