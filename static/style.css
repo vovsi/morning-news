@@ -460,15 +460,14 @@ textarea { resize: vertical; }
 .outage-list-title { font-size: 13px; color: var(--muted); }
 .outage-scale { position: relative; height: 12px; border-radius: 6px; overflow: hidden; background: var(--border); }
 .outage-scale span { position: absolute; top: 0; bottom: 0; }
-.outage-scale span.on { background: var(--state-on, #eab308); }
-.outage-scale span.off { background: var(--accent); }
-.outage-scale span.past { opacity: .35; }
+.outage-scale span.on { background: var(--ok); }
+.outage-scale span.off { background: var(--danger); }
+.outage-scale span.off.open { background: repeating-linear-gradient(-45deg, var(--danger) 0 6px, color-mix(in srgb, var(--danger) 45%, transparent) 6px 12px); }
+.outage-scale span.past { opacity: .3; }
 .outage-scale .now { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--text); }
 .outage-ticks { display: flex; justify-content: space-between; margin-top: -4px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.outage-list li.is-on .outage-range { color: var(--text); }
-.outage-list li.is-off .outage-range { color: var(--accent); }
-.outage-list li.is-off.when-now .outage-range { color: var(--danger); }
-.outage-list li.when-past { opacity: .45; }
+.outage-list li.is-on .outage-range { color: var(--ok); }
+.outage-list li.is-off .outage-range { color: var(--danger); }
 .outage-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
 .outage-list li { display: flex; flex-wrap: wrap; gap: 4px 10px; }
 .outage-list li[data-tip] { position: relative; align-self: flex-start; cursor: help; }
