@@ -1517,10 +1517,10 @@ function outageCard(utility, part, report) {
       ? `${esc(t("outage.next_off", { range: fmtRange(part.next_off, part.next_on) }))} · ${esc(fmtLeft(part.next_off))}`
       : esc(t("outage.no_next"));
   }
-  // Past outages are noise, and the next one is already in the "when" line.
-  const later = part.outages.filter(o => o.when !== "past" && (off || o.start !== part.next_off));
+  // Past outages are noise; the rest is the full schedule, the next one included.
+  const later = part.outages.filter(o => o.when !== "past");
   const list = later.length ? `
-    <div class="outage-list-title">${esc(t(off ? "outage.list_off" : "outage.list_on"))}</div>
+    <div class="outage-list-title">${esc(t("outage.schedule"))}</div>
     <ul class="outage-list">${later.map(o => {
       const tags = [o.kind !== "schedule" && t(`outage.kind.${o.kind}`), o.scope !== "group" && t(`outage.scope.${o.scope}`)].filter(Boolean);
       const tip = [
