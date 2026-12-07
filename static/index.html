@@ -194,6 +194,18 @@
 
         <!-- Preferences -->
         <div class="card panel hidden" id="panel-prefs">
+          <div class="quiz-box">
+            <div class="quiz-head">
+              <div>
+                <h2><i data-lucide="list-checks"></i> <span data-i18n="quiz.title"></span></h2>
+                <p class="muted" data-i18n="quiz.hint"></p>
+              </div>
+              <button class="btn primary" type="button" id="btn-quiz"></button>
+            </div>
+            <div class="muted quiz-progress" id="quiz-progress"></div>
+            <div class="quiz-summary" id="quiz-summary"></div>
+          </div>
+
           <h2><i data-lucide="filter"></i> <span data-i18n="prefs.title"></span></h2>
           <p class="muted" data-i18n-html="prefs.hint"></p>
           <form id="filter-form">
@@ -215,18 +227,6 @@
               <button class="btn" type="submit" id="btn-profile"><i data-lucide="save"></i><span data-i18n="common.save"></span></button>
             </div>
           </form>
-
-          <div class="quiz-box">
-            <div class="quiz-head">
-              <div>
-                <h3><i data-lucide="list-checks"></i> <span data-i18n="quiz.title"></span></h3>
-                <p class="muted" data-i18n="quiz.hint"></p>
-              </div>
-              <button class="btn primary" type="button" id="btn-quiz"></button>
-            </div>
-            <div class="muted quiz-progress" id="quiz-progress"></div>
-            <div class="quiz-summary" id="quiz-summary"></div>
-          </div>
         </div>
 
         <!-- LLM -->
