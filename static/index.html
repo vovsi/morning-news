@@ -168,6 +168,7 @@
       <aside class="side-nav">
         <button class="side-tab active" data-panel="telegram"><i data-lucide="send"></i><span>Telegram</span></button>
         <button class="side-tab" data-panel="channels"><i data-lucide="radio-tower"></i><span data-i18n="side.channels"></span></button>
+        <button class="side-tab" data-panel="profile"><i data-lucide="user-round"></i><span data-i18n="side.profile"></span></button>
         <button class="side-tab" data-panel="prefs"><i data-lucide="filter"></i><span data-i18n="side.prefs"></span></button>
         <button class="side-tab" data-panel="llm"><i data-lucide="cpu"></i><span data-i18n="side.llm"></span></button>
         <button class="side-tab" data-panel="interface"><i data-lucide="languages"></i><span data-i18n="side.interface"></span></button>
@@ -193,7 +194,8 @@
         </div>
 
         <!-- Preferences -->
-        <div class="card panel hidden" id="panel-prefs">
+        <!-- About me: the questionnaire -->
+        <div class="card panel hidden" id="panel-profile">
           <div class="quiz-box">
             <div class="quiz-head">
               <div>
@@ -205,7 +207,9 @@
             <div class="muted quiz-progress" id="quiz-progress"></div>
             <div class="quiz-summary" id="quiz-summary"></div>
           </div>
+        </div>
 
+        <div class="card panel hidden" id="panel-prefs">
           <h2><i data-lucide="filter"></i> <span data-i18n="prefs.title"></span></h2>
           <p class="muted" data-i18n-html="prefs.hint"></p>
           <form id="filter-form">

@@ -175,7 +175,7 @@ function showPanel(panel) {
   $$(".side-tab").forEach(t => t.classList.toggle("active", t.dataset.panel === panel));
   $$(".panel").forEach(p => p.classList.toggle("hidden", p.id !== `panel-${panel}`));
   history.replaceState(null, "", `#settings/${panel}`);
-  ({ telegram: renderTelegram, channels: loadChannels, prefs: () => { loadFilters(); loadQuiz(); }, llm: renderLLM, interface: renderInterface })[panel]?.();
+  ({ telegram: renderTelegram, channels: loadChannels, profile: loadQuiz, prefs: loadFilters, llm: renderLLM, interface: renderInterface })[panel]?.();
 }
 
 /* ---------------- status ---------------- */
@@ -609,6 +609,10 @@ function renderWeekly() {
           <div class="weekly-horizon-head"><i data-lucide="${h.icon}"></i>${esc(t(`weekly.${h.key}`))}</div>
           <div>${esc(x[h.key])}</div></div>`).join("")}
       </div>
+      ${x.personal ? `<div class="weekly-personal">
+        <div class="weekly-personal-head"><i data-lucide="user-round"></i>${esc(t("weekly.personal"))}</div>
+        <div>${esc(x.personal)}</div>
+      </div>` : ""}
       ${x.actions?.length ? `<div class="weekly-actions">
         <div class="weekly-actions-head"><i data-lucide="list-checks"></i>${esc(t("weekly.actions"))}</div>
         <ul>${x.actions.map(a => `<li><i data-lucide="circle-check"></i><span>${esc(a)}</span></li>`).join("")}</ul>
@@ -2006,7 +2010,7 @@ function bindOutages() {
   $("#outage-cards").onclick = e => { if (e.target.closest("[data-outage-goto]")) showOutageTab("settings"); };
   $$(".outage-channel-form").forEach(f => f.onsubmit = e => { e.preventDefault(); addOutageChannel(f); });
   $("#outage-group-form").onsubmit = saveOutageGroup;
-  $("#btn-edit-address").onclick = () => showView("settings", "prefs");
+  $("#btn-edit-address").onclick = () => showView("settings", "profile");
   // The state depends on the time: refresh it while the dashboard is open.
   outage.timer = setInterval(() => {
     if (!$("#view-outages").classList.contains("hidden") && outage.tab === "dashboard" && !$("#btn-analyze").disabled) loadOutages();

@@ -41,7 +41,8 @@ def _service(answer):
 
 def test_shifts_parsed_without_count_limit():
     shifts = [{"title": f"«Сдвиг {n}»", "summary": "s", "facts": ["f1", " ", "f2", "f3", "f4"],
-               "week": "w", "month": "m", "year": "y", "actions": ["Проверить", ""]} for n in range(5)]
+               "week": "w", "month": "m", "year": "y", "personal": " Ваша зарплата в долларах ",
+               "actions": ["Проверить", ""]} for n in range(5)]
     shifts.insert(1, {"title": " ", "summary": "", "week": "", "month": "", "year": ""})
     service = _service(json.dumps({"shifts": shifts, "noise": "реклама"}, ensure_ascii=False))
     result = asyncio.run(service.weekly_shifts("• событие"))
@@ -49,6 +50,7 @@ def test_shifts_parsed_without_count_limit():
     assert result["noise"] == "реклама"
     assert result["shifts"][0]["facts"] == ["f1", "f2", "f3"]
     assert result["shifts"][0]["actions"] == ["Проверить"]
+    assert result["shifts"][0]["personal"] == "Ваша зарплата в долларах"
 
 
 def test_shifts_without_any_raise():
@@ -64,3 +66,14 @@ def test_notes_split_on_overflow_and_skip_empty():
 
     notes = asyncio.run(_service(answer).weekly_notes(["новость 1", "шум", "новость 2"]))
     assert notes == "• новость 1\n• новость 2"
+
+
+def test_notes_get_the_user_profile():
+    seen = []
+
+    def answer(user):
+        seen.append(user)
+        return "• событие"
+
+    asyncio.run(_service(answer).weekly_notes(["новость"], "Город и район: Днепр"))
+    assert "Город и район: Днепр" in seen[0] and seen[0].endswith("новость")

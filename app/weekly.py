@@ -163,17 +163,19 @@ class WeeklyRunner:
     async def _run(self, since: datetime, until: datetime, news_count: int, parts: list[list[str]]) -> None:
         try:
             slots = asyncio.Semaphore(settings.llm_concurrency)
+            # The questionnaire: events and shifts that concern the user are kept even if minor for IT.
+            profile = user_profile()
 
             async def notes_of(part: list[str]) -> str:
                 async with slots:
-                    notes = await self.llm.weekly_notes(part)
+                    notes = await self.llm.weekly_notes(part, profile)
                 self.done += 1
                 return notes
 
             notes = [n for n in await asyncio.gather(*(notes_of(part) for part in parts)) if n]
             if not notes:
                 raise WeeklyError(t("weekly.no_events"))
-            result = await self._shifts(notes, slots)
+            result = await self._shifts(notes, slots, profile)
             self.done += 1
             report = {"lang": get_lang(), **result}
             db.execute(
@@ -191,11 +193,11 @@ class WeeklyRunner:
         finally:
             self.running = False
 
-    async def _shifts(self, notes: list[str], slots: asyncio.Semaphore) -> dict:
+    async def _shifts(self, notes: list[str], slots: asyncio.Semaphore, profile: str | None) -> dict:
         """The shifts from all notes; notes too long for one request are condensed in parts first."""
         while True:
             try:
-                return await self.llm.weekly_shifts("\n".join(notes), user_profile())
+                return await self.llm.weekly_shifts("\n".join(notes), profile)
             except LLMContextOverflow:
                 if len(notes) == 1:
                     raise
@@ -207,7 +209,7 @@ class WeeklyRunner:
 
                 async def condense(part: list[str]) -> str:
                     async with slots:
-                        condensed = await self.llm.weekly_notes(part)
+                        condensed = await self.llm.weekly_notes(part, profile)
                     self.done += 1
                     return condensed
 

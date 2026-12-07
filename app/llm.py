@@ -140,6 +140,8 @@ PROMPTS: dict[str, dict] = {
             "кибербезопасность, регулирование, крупные события войны и в мире — всё, что может изменить "
             "условия жизни и работы. Отбрось информационный шум: рекламу, самопиар, мнения и заявления без "
             "решений, курьёзы, мелкие и местные происшествия, повторы. "
+            "Если даны сведения о пользователе, сохраняй и события, которые касаются его лично (его город и район, "
+            "работа, деньги, жильё, транспорт, здоровье, близкие, планы), даже если они местные или небольшие. "
             "Одинаковые события объединяй в один пункт. До 12 пунктов, каждый с новой строки и с «• » в начале: "
             "дата, суть одним-двумя предложениями с конкретными фактами и цифрами из текста. "
             "Пиши на русском. Если значимого нет — ответь «—»."
@@ -149,8 +151,10 @@ PROMPTS: dict[str, dict] = {
             "Дана выжимка значимых событий из новостей за выбранный период (из базы уже загруженных новостей). "
             "Выдели все главные сдвиги за этот период — столько, сколько их действительно есть, без ограничения "
             "по числу; не дроби один сдвиг на несколько и не добавляй мелочи ради количества. "
-            "Расположи их от самого важного к менее важному. Отбрось информационный шум и оцени, как каждый сдвиг "
-            "повлияет на IT в будущем: через неделю, через месяц, через год. "
+            "Главные — это сдвиги, важные для IT, и сдвиги, которые прямо касаются пользователя по сведениям о нём "
+            "(его город, работа, деньги, жильё, транспорт, здоровье, близкие, планы), даже если для IT они не важны. "
+            "Расположи их от самого важного для пользователя к менее важному. Отбрось информационный шум и оцени, "
+            "как каждый сдвиг повлияет на IT в будущем: через неделю, через месяц, через год. "
             "Сдвиг — это изменение, а не отдельный инцидент: опирайся на несколько событий, если они "
             "складываются в тенденцию. Только факты из выжимки, без выдумок.\n"
             "Пиши просто и понятно, как умному другу: короткие предложения, обычные слова, без канцелярита, "
@@ -162,12 +166,19 @@ PROMPTS: dict[str, dict] = {
             "summary — что произошло, одно-два коротких предложения (до 30 слов);\n"
             "facts — 2–3 ключевых факта из новостей, каждый до 12 слов, с цифрами и названиями;\n"
             "week, month, year — влияние на IT на этом горизонте, одно короткое предложение (до 20 слов);\n"
+            "personal — что этот сдвиг значит лично для пользователя по сведениям о нём: одно-два коротких "
+            "предложения (до 35 слов), со ссылкой на конкретное из сведений (город, работа, деньги, жильё, транспорт…); "
+            "называй только то из сведений, на что сдвиг действительно влияет, не перечисляй сведения ради "
+            "упоминания; здоровье, лечение и другие деликатные сведения упоминай, только если сдвиг прямо о них "
+            "(лекарства, медицина), и без ярлыков вроде «как человек с депрессией»; "
+            "если сведений нет или сдвиг его не касается — пустая строка, не притягивай за уши;\n"
             "actions — 2–3 конкретных шага, что пользователь может сделать уже сейчас исходя из этого сдвига "
             "(проверить, изучить, обновить, перенести, заложить в планы…), каждый до 15 слов, начинается с глагола; "
             "учитывай сведения о пользователе, если они есть; без банальностей вроде «следите за новостями».\n"
             "noise — одно короткое предложение: что отброшено как шум.\n"
             "Ответь строго JSON: {\"shifts\": [{\"title\": \"…\", \"summary\": \"…\", \"facts\": [\"…\"], "
-            "\"week\": \"…\", \"month\": \"…\", \"year\": \"…\", \"actions\": [\"…\"]}], \"noise\": \"…\"}."
+            "\"week\": \"…\", \"month\": \"…\", \"year\": \"…\", \"personal\": \"…\", \"actions\": [\"…\"]}], "
+            "\"noise\": \"…\"}."
         ),
         "weekly_entry": "[{date}] канал «{channel}»",
         "weekly_notes": "ВЫЖИМКА СОБЫТИЙ ЗА ПЕРИОД",
@@ -419,6 +430,8 @@ PROMPTS: dict[str, dict] = {
             "cybersecurity, regulation, major war and world events — anything that may change the conditions "
             "of life and work. Drop the noise: ads, self-promotion, opinions and statements with no decision, "
             "curiosities, small and local incidents, repeats. "
+            "If information about the user is given, also keep events that concern them personally (their city and "
+            "district, work, money, home, transport, health, relatives, plans), even if they are local or small. "
             "Merge identical events into one point. Up to 12 points, each on a new line starting with “• ”: "
             "the date, the gist in one or two sentences with concrete facts and figures from the text. "
             "Write in English. If nothing is significant, reply “—”."
@@ -428,8 +441,10 @@ PROMPTS: dict[str, dict] = {
             "You get a digest of the significant events from the chosen period's news (from the already loaded news). "
             "Pick all the main shifts of this period — as many as there really are, with no limit on their number; "
             "don't split one shift into several and don't add minor ones to make up the count. "
-            "Order them from the most important to the less important. Drop the information noise and assess how "
-            "each shift will affect IT in the future: in a week, in a month, in a year. "
+            "The main ones are shifts that matter for IT and shifts that directly concern the user by the information "
+            "about them (their city, work, money, home, transport, health, relatives, plans), even if they don't "
+            "matter for IT. Order them from the most important for the user to the less important. Drop the "
+            "information noise and assess how each shift will affect IT in the future: in a week, in a month, in a year. "
             "A shift is a change, not a single incident: build on several events when they add up to a trend. "
             "Only facts from the digest, nothing made up.\n"
             "Write simply and clearly, as to a smart friend: short sentences, plain words, no jargon, "
@@ -441,12 +456,20 @@ PROMPTS: dict[str, dict] = {
             "summary — what happened, one or two short sentences (up to 30 words);\n"
             "facts — 2–3 key facts from the news, up to 12 words each, with figures and names;\n"
             "week, month, year — the impact on IT on that horizon, one short sentence (up to 20 words);\n"
+            "personal — what this shift means for the user personally by the information about them: one or two "
+            "short sentences (up to 35 words) pointing to something concrete from it (city, work, money, home, "
+            "transport…); if there is no information or the shift doesn't concern them — an empty string, "
+            "name only what the shift really affects, don't list the information just to mention it; mention "
+            "health, treatment and other sensitive information only if the shift is directly about it (medicines, "
+            "healthcare), and without labels like “as a person with depression”; "
+            "don't stretch it;\n"
             "actions — 2–3 concrete steps the user can take right now because of this shift "
             "(check, learn, update, move, plan for…), up to 15 words each, starting with a verb; "
             "take the information about the user into account if any; no platitudes like “follow the news”.\n"
             "noise — one short sentence on what was dropped as noise.\n"
             "Reply strictly with JSON: {\"shifts\": [{\"title\": \"…\", \"summary\": \"…\", \"facts\": [\"…\"], "
-            "\"week\": \"…\", \"month\": \"…\", \"year\": \"…\", \"actions\": [\"…\"]}], \"noise\": \"…\"}."
+            "\"week\": \"…\", \"month\": \"…\", \"year\": \"…\", \"personal\": \"…\", \"actions\": [\"…\"]}], "
+            "\"noise\": \"…\"}."
         ),
         "weekly_entry": "[{date}] channel “{channel}”",
         "weekly_notes": "DIGEST OF THE PERIOD'S EVENTS",
@@ -707,7 +730,7 @@ HIGHLIGHTS_SCHEMA = {
 HIGHLIGHTS_MIN_ITEM_CHARS = 150
 
 # Digest of a period: all main shifts of the chosen days and their impact on IT.
-WEEKLY_SHIFT_FIELDS = ("title", "summary", "week", "month", "year")
+WEEKLY_SHIFT_FIELDS = ("title", "summary", "week", "month", "year", "personal")
 # Lists of short lines: key facts from the news, steps the user can take.
 WEEKLY_LIST_FIELDS = ("facts", "actions")
 WEEKLY_SCHEMA = {
@@ -1155,29 +1178,30 @@ class LLMService:
         result.sort(key=lambda r: -r.pop("importance"))
         return result[:limit]
 
-    async def weekly_notes(self, entries: list[str]) -> str:
+    async def weekly_notes(self, entries: list[str], profile: str | None = None) -> str:
         """Significant events of a part of the period's news, as "• " lines; empty when there are none.
 
         A part that does not fit into the model context is split in two; a single news is cut.
         """
         p = _prompts()
         try:
-            notes = await self.chat(p["weekly_map"], "\n\n".join(entries))
+            notes = await self.chat(p["weekly_map"], _profile_block(profile) + "\n\n".join(entries))
         except LLMContextOverflow:
             if len(entries) == 1:
                 if len(entries[0]) <= MIN_POST_CHARS:
                     raise
-                return await self.weekly_notes([entries[0][:len(entries[0]) // 2]])
+                return await self.weekly_notes([entries[0][:len(entries[0]) // 2]], profile)
             middle = len(entries) // 2
             log.info("context overflow, weekly part of %s news split in two", len(entries))
-            first = await self.weekly_notes(entries[:middle])
-            second = await self.weekly_notes(entries[middle:])
+            first = await self.weekly_notes(entries[:middle], profile)
+            second = await self.weekly_notes(entries[middle:], profile)
             return "\n".join(part for part in (first, second) if part)
         notes = notes.strip()
         return "" if notes in WEEKLY_NOTHING else notes
 
     async def weekly_shifts(self, notes: str, profile: str | None = None) -> dict:
-        """{"shifts": [{"title", "summary", "facts", "week", "month", "year", "actions"}], "noise"} from the period's notes."""
+        """{"shifts": [{"title", "summary", "facts", "week", "month", "year", "personal", "actions"}], "noise"}
+        from the period's notes."""
         p = _prompts()
         user = f"{_profile_block(profile)}{p['weekly_notes']}:\n{notes}"
         raw = await self.chat(p["weekly"], user, WEEKLY_SCHEMA, max_tokens=WEEKLY_MAX_TOKENS)

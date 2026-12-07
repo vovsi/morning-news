@@ -349,7 +349,6 @@ textarea { resize: vertical; }
 .filter-item .source svg.lucide { width: 14px; height: 14px; margin-top: 3px; }
 .rule-meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .rule-meta .badge svg.lucide { width: 12px; height: 12px; }
-.quiz-box { margin-bottom: 24px; padding-bottom: 18px; border-bottom: 1px solid var(--border); }
 .quiz-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
 .quiz-head > div { flex: 1; min-width: 240px; }
 .quiz-head p { margin: 0; }
@@ -565,6 +564,9 @@ textarea { resize: vertical; }
 .weekly-horizon { padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }
 .weekly-horizon-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--accent); }
 .weekly-horizon-head svg.lucide { width: 14px; height: 14px; }
+.weekly-personal { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); font-size: 14px; line-height: 1.45; }
+.weekly-personal-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--accent); }
+.weekly-personal-head svg.lucide { width: 14px; height: 14px; }
 .weekly-actions { margin-top: 10px; padding: 10px 12px; border-radius: 10px; border: 1px dashed color-mix(in srgb, var(--ok) 60%, transparent); background: color-mix(in srgb, var(--ok) 8%, transparent); }
 .weekly-actions-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--ok); }
 .weekly-actions-head svg.lucide { width: 14px; height: 14px; }
