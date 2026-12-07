@@ -30,6 +30,7 @@ class ChannelState:
 class SettingKey:
     LLM_MODEL = "llm_model"
     PROFILE = "profile"
+    QUESTIONNAIRE = "questionnaire"  # JSON of the "About me" questionnaire answers, see app/profile.py
     FAST_FILTER = "fast_filter"  # compact filtering prompt: FastFilter.ON / unset
     OUTAGE_GROUP = "outage_group"    # power outage group set by the user (empty = determined by the AI)
     OUTAGE_REPORT = "outage_report"  # JSON of the last "Analyze" on the Outages page

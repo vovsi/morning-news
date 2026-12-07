@@ -175,7 +175,7 @@ function showPanel(panel) {
   $$(".side-tab").forEach(t => t.classList.toggle("active", t.dataset.panel === panel));
   $$(".panel").forEach(p => p.classList.toggle("hidden", p.id !== `panel-${panel}`));
   history.replaceState(null, "", `#settings/${panel}`);
-  ({ telegram: renderTelegram, channels: loadChannels, prefs: () => { loadFilters(); loadProfile(); }, llm: renderLLM, interface: renderInterface })[panel]?.();
+  ({ telegram: renderTelegram, channels: loadChannels, prefs: () => { loadFilters(); loadProfile(); loadQuiz(); }, llm: renderLLM, interface: renderInterface })[panel]?.();
 }
 
 /* ---------------- status ---------------- */
@@ -1578,6 +1578,113 @@ async function saveProfile(ev) {
   });
 }
 
+/* ---------------- "About me" questionnaire: answers tell the AI which news matter to the user ---------------- */
+
+const quiz = { questions: [], answers: {}, step: 0 };
+
+async function loadQuiz() {
+  try {
+    const d = await api("GET", "/api/questionnaire");
+    quiz.questions = d.questions;
+    quiz.answers = d.answers;
+  } catch (e) {
+    return toast(e.message, "error");
+  }
+  renderQuizSummary();
+}
+
+function quizAnswerText(q) {
+  const a = quiz.answers[q.id];
+  if (!a) return "";
+  const labels = Object.fromEntries(q.options.map(o => [o.id, o.label]));
+  return [a.options.map(id => labels[id]).filter(Boolean).join(", "), a.text].filter(Boolean).join("; ");
+}
+
+function renderQuizSummary() {
+  const answered = quiz.questions.filter(q => quiz.answers[q.id]);
+  $("#quiz-progress").textContent = t("quiz.progress", { n: answered.length, total: quiz.questions.length });
+  $("#btn-quiz").innerHTML = `<i data-lucide="${answered.length ? "pencil" : "list-checks"}"></i><span>${esc(t(answered.length ? "quiz.edit" : "quiz.start"))}</span>`;
+  $("#quiz-summary").innerHTML = answered.map(q => `<button type="button" class="quiz-answer" data-quiz-step="${quiz.questions.indexOf(q)}">
+    <span class="muted">${esc(q.question)}</span><span>${esc(quizAnswerText(q))}</span></button>`).join("");
+  icons();
+}
+
+function openQuiz(step) {
+  if (!quiz.questions.length) return;
+  // Without a given question: the first unanswered one.
+  const unanswered = quiz.questions.findIndex(q => !quiz.answers[q.id]);
+  quiz.step = step ?? Math.max(0, unanswered);
+  $("#quiz-modal").classList.remove("hidden");
+  renderQuizStep();
+}
+
+function renderQuizStep() {
+  const q = quiz.questions[quiz.step];
+  const a = quiz.answers[q.id] || { options: [], text: "" };
+  const total = quiz.questions.length;
+  $("#quiz-bar").style.width = `${(quiz.step + 1) / total * 100}%`;
+  const chips = q.options.map(o => `<button type="button" class="quiz-chip${a.options.includes(o.id) ? " on" : ""}" data-opt="${esc(o.id)}">${esc(o.label)}</button>`);
+  $("#quiz-step").innerHTML = `<div class="muted quiz-count">${esc(t("quiz.step", { n: quiz.step + 1, total }))}</div>
+    <h4 class="quiz-question">${esc(q.question)}</h4>
+    ${chips.length ? `<div class="quiz-options">${chips.join("")}</div>` : ""}
+    <textarea id="quiz-text" rows="2" placeholder="${esc(q.hint)}">${esc(a.text)}</textarea>`;
+  $("#quiz-back").disabled = quiz.step === 0;
+  const last = quiz.step === total - 1;
+  $("#quiz-next").innerHTML = `<span>${esc(t(last ? "quiz.finish" : "quiz.next"))}</span><i data-lucide="${last ? "check" : "arrow-right"}"></i>`;
+  icons();
+  $("#quiz-text").focus();
+}
+
+// The shown step's answer into quiz.answers.
+function takeQuizStep() {
+  const q = quiz.questions[quiz.step];
+  const options = [...document.querySelectorAll("#quiz-step .quiz-chip.on")].map(b => b.dataset.opt);
+  const text = $("#quiz-text").value.trim();
+  if (options.length || text) quiz.answers[q.id] = { options, text };
+  else delete quiz.answers[q.id];
+}
+
+async function saveQuiz() {
+  try {
+    await api("PUT", "/api/questionnaire", { answers: quiz.answers });
+  } catch (e) {
+    toast(e.message, "error");
+  }
+  renderQuizSummary();
+}
+
+function moveQuiz(step, take = true) {
+  if (take) takeQuizStep();
+  saveQuiz();
+  if (step >= quiz.questions.length) return closeQuiz(true);
+  quiz.step = Math.max(0, step);
+  renderQuizStep();
+}
+
+function closeQuiz(finished = false) {
+  const modal = $("#quiz-modal");
+  if (modal.classList.contains("hidden")) return;
+  if (!finished) { takeQuizStep(); saveQuiz(); }
+  modal.classList.add("hidden");
+  if (finished) toast(t("quiz.saved"), "success");
+}
+
+function bindQuiz() {
+  $("#btn-quiz").onclick = () => openQuiz();
+  $("#quiz-summary").onclick = e => {
+    const answer = e.target.closest("[data-quiz-step]");
+    if (answer) openQuiz(Number(answer.dataset.quizStep));
+  };
+  $("#quiz-modal").onclick = e => {
+    if (e.target.id === "quiz-modal" || e.target.closest("[data-close]")) return closeQuiz();
+    const chip = e.target.closest(".quiz-chip");
+    if (chip) chip.classList.toggle("on");
+  };
+  $("#quiz-back").onclick = () => moveQuiz(quiz.step - 1);
+  $("#quiz-skip").onclick = () => moveQuiz(quiz.step + 1, false);
+  $("#quiz-next").onclick = () => moveQuiz(quiz.step + 1);
+}
+
 async function addFilter(ev) {
   ev.preventDefault();
   const btn = $("#btn-filter");
@@ -2019,6 +2126,7 @@ function bind() {
       closeDislikeMenu();
       closeRuleModal();
       closeRuleReview();
+      closeQuiz();
     }
   };
 }
@@ -2075,6 +2183,7 @@ async function init() {
   bind();
   bindOutages();
   bindDigestView();
+  bindQuiz();
   icons();
   const [view, panel] = location.hash.replace("#", "").split("/");
   showView(["settings", "outages", "digest"].includes(view) ? view : "feed", panel);

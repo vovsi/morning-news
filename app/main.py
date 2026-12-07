@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import archive, db, feedback, outages, weekly
+from . import archive, db, feedback, outages, profile as user_info, weekly
 from .config import settings
 from .db import ChannelState, Decision, DigestStatus, FastFilter, ItemRestored, RuleKind, RuleState, SettingKey, Utility
 from .digest import DigestError, DigestRunner, item_text, plain_text
@@ -147,6 +147,10 @@ class RefilterIn(BaseModel):
 
 class HighlightsIn(BaseModel):
     item_ids: list[int]
+
+
+class QuestionnaireIn(BaseModel):
+    answers: dict[str, dict]
 
 
 class ProfileIn(BaseModel):
@@ -440,7 +444,7 @@ async def _diagnose(item: dict, rules: list[dict], profile: str | None) -> feedb
 async def items_suggest_rule(item_id: int, body: SuggestRuleIn):
     _check_kind(body.kind)
     item = _get_item(item_id)
-    profile = db.get_setting(SettingKey.PROFILE)
+    profile = user_info.user_profile()
     rules = _active_rules()
     diagnosis = await _diagnose(item, rules, profile)
     cause = None
@@ -476,7 +480,7 @@ async def items_suggest_rule(item_id: int, body: SuggestRuleIn):
 async def _make_rule_catch(item: dict, rule_id: int) -> tuple[bool, bool]:
     """(caught, refined): check that the rule hides the item; if not, rewrite it once to cover the item."""
     text, channel = item_text(item), item["channel_title"]
-    profile = db.get_setting(SettingKey.PROFILE)
+    profile = user_info.user_profile()
     try:
         if await feedback.check(llm, text, channel, _active_rules(), profile, rule_id):
             return True, False
@@ -566,7 +570,9 @@ async def items_not_relevant(item_id: int, body: NotRelevantIn):
     _set_item_decision(item, Decision.HIDE, rule["id"], rule["rule"])
     db.execute("UPDATE filters SET hits = hits + 1 WHERE id = ?", (rule["id"],))
     try:
-        caught = await feedback.check(llm, item_text(item), item["channel_title"], _active_rules(), profile, rule["id"])
+        caught = await feedback.check(
+            llm, item_text(item), item["channel_title"], _active_rules(), user_info.user_profile(), rule["id"],
+        )
     except LLMError as e:
         log.warning("profile note not checked on item %s: %s", item_id, e)
         caught = False
@@ -638,6 +644,17 @@ async def profile_get():
 async def profile_put(body: ProfileIn):
     db.set_setting(SettingKey.PROFILE, body.text.strip() or None)
     return {"text": body.text.strip()}
+
+
+@app.get("/api/questionnaire", summary="\"About me\" questionnaire: questions in the UI language and saved answers")
+async def questionnaire_get():
+    return {"questions": user_info.questions(), "answers": user_info.answers()}
+
+
+@app.put("/api/questionnaire", summary="Save the questionnaire answers: they are added to the info about the user")
+async def questionnaire_put(body: QuestionnaireIn):
+    """Replaces all answers; unknown questions and options are dropped, empty answers removed."""
+    return {"answers": user_info.save_answers(body.answers)}
 
 
 # ---------- LLM ----------
@@ -806,7 +823,7 @@ async def digests_highlights(digest_id: int, body: HighlightsIn):
         ]
         picked = []
         if len(news) >= HIGHLIGHTS_MIN_NEWS:
-            picked = await llm.highlights(news, db.get_setting(SettingKey.PROFILE), settings.highlights_max)
+            picked = await llm.highlights(news, user_info.user_profile(), settings.highlights_max)
         cache = {
             "lang": get_lang(), "prompt": highlights_prompt_version(), "item_ids": ids, "items": picked,
         }

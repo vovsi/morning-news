@@ -215,6 +215,18 @@
               <button class="btn" type="submit" id="btn-profile"><i data-lucide="save"></i><span data-i18n="common.save"></span></button>
             </div>
           </form>
+
+          <div class="quiz-box">
+            <div class="quiz-head">
+              <div>
+                <h3><i data-lucide="list-checks"></i> <span data-i18n="quiz.title"></span></h3>
+                <p class="muted" data-i18n="quiz.hint"></p>
+              </div>
+              <button class="btn primary" type="button" id="btn-quiz"></button>
+            </div>
+            <div class="muted quiz-progress" id="quiz-progress"></div>
+            <div class="quiz-summary" id="quiz-summary"></div>
+          </div>
         </div>
 
         <!-- LLM -->
@@ -306,6 +318,23 @@
       <button class="icon-btn" data-close><i data-lucide="x"></i></button>
     </div>
     <div id="news-body"></div>
+  </div>
+</div>
+
+<div class="modal hidden" id="quiz-modal">
+  <div class="modal-box card quiz-modal-box" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <h3><i data-lucide="list-checks"></i> <span data-i18n="quiz.title"></span></h3>
+      <button class="icon-btn" data-close><i data-lucide="x"></i></button>
+    </div>
+    <div class="bar"><div class="bar-fill" id="quiz-bar"></div></div>
+    <div id="quiz-step"></div>
+    <div class="quiz-nav">
+      <button class="btn ghost" id="quiz-back"><i data-lucide="arrow-left"></i><span data-i18n="quiz.back"></span></button>
+      <span class="quiz-spacer"></span>
+      <button class="btn ghost" id="quiz-skip"><span data-i18n="quiz.skip"></span></button>
+      <button class="btn primary" id="quiz-next"></button>
+    </div>
   </div>
 </div>
 

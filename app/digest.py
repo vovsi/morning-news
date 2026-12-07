@@ -11,9 +11,10 @@ from datetime import date, datetime, time as dtime, timedelta, timezone
 from typing import Any
 
 from . import archive, db
+from .profile import user_profile
 from .config import settings
 from . import dedup
-from .db import ChannelState, Decision, DigestStatus, ItemRestored, RuleState, SettingKey
+from .db import ChannelState, Decision, DigestStatus, ItemRestored, RuleState
 from .i18n import t
 from .llm import LLMError, LLMService
 from .rules import resolve_decision
@@ -243,7 +244,7 @@ class DigestRunner:
         st = self.state
         status, error = DigestStatus.DONE, None
         semaphore = asyncio.Semaphore(settings.llm_concurrency)
-        profile = db.get_setting(SettingKey.PROFILE)
+        profile = user_profile()
 
         async def worker(item: dict) -> None:
             async with semaphore:
@@ -302,7 +303,7 @@ class DigestRunner:
             st.filter_started_at = time.monotonic()
             # Only LLM calls are limited here: media downloads run alongside them.
             llm_slots = asyncio.Semaphore(settings.llm_concurrency)
-            profile = db.get_setting(SettingKey.PROFILE)
+            profile = user_profile()
             await asyncio.gather(*(
                 self._process(digest_id, post, rules, profile, copies, llm_slots) for post, copies in unique
             ))

@@ -12,8 +12,9 @@ from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from . import archive, db
+from .profile import user_profile
 from .config import settings
-from .db import SettingKey, TrendQuery
+from .db import TrendQuery
 from .i18n import get_lang, t
 from .llm import LLMContextOverflow, LLMError, LLMService, _prompts
 
@@ -194,7 +195,7 @@ class WeeklyRunner:
         """The shifts from all notes; notes too long for one request are condensed in parts first."""
         while True:
             try:
-                return await self.llm.weekly_shifts("\n".join(notes), db.get_setting(SettingKey.PROFILE))
+                return await self.llm.weekly_shifts("\n".join(notes), user_profile())
             except LLMContextOverflow:
                 if len(notes) == 1:
                     raise

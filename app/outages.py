@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from . import db
+from .profile import user_profile
 from .config import settings
 from .db import SettingKey, Utility
 from .i18n import t
@@ -510,7 +511,7 @@ async def _analyze_utility(telegram: TelegramService, llm: LLMService, utility: 
 
 
 async def analyze(telegram: TelegramService, llm: LLMService) -> dict:
-    profile = (db.get_setting(SettingKey.PROFILE) or "").strip()
+    profile = user_profile() or ""
     if not profile:
         raise OutageError(t("outage.no_address"))
     if not db.query_one("SELECT id FROM outage_channels LIMIT 1"):
