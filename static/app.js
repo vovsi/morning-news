@@ -431,7 +431,8 @@ function renderHighlights() {
 
 const WEEKLY_POLL_MS = 2000;
 // from/to — the chosen days ("YYYY-MM-DD"); pick — the first day while the last one is being chosen; month — the shown month.
-const weekly = { data: null, error: null, timer: null, days: {}, today: null, from: null, to: null, pick: null, month: null };
+// shown — the period ("from/to") whose digest the user asked to see: a saved one is not shown on opening the page.
+const weekly = { data: null, error: null, timer: null, days: {}, today: null, from: null, to: null, pick: null, month: null, shown: null };
 const WEEKLY_HORIZONS = [{ key: "week", icon: "timer" }, { key: "month", icon: "calendar" }, { key: "year", icon: "telescope" }];
 
 const fmtUnix = (ts, opts) => new Date(ts * 1000).toLocaleString(LOCALE, opts);
@@ -463,14 +464,18 @@ async function loadArchiveDays() {
 
 async function openDigestView() {
   await loadArchiveDays();
+  if (!weekly.data?.running) weekly.shown = null;  // a digest is shown only after the button is pressed
   if (!weekly.from) setRange(weekStart(weekly.today), weekly.today, false);
   renderCalendar();
   await loadWeekly();
 }
 
-function setRange(from, to, load = true) {
+const rangeKey = () => `${weekly.from}/${weekly.to}`;
+
+function setRange(from, to, load = true, show = false) {
   [weekly.from, weekly.to] = from <= to ? [from, to] : [to, from];
   weekly.pick = null;
+  weekly.shown = show ? rangeKey() : null;
   weekly.month = weekly.to.slice(0, 7);
   weekly.error = null;
   renderCalendar();
@@ -541,8 +546,10 @@ function renderCalendar() {
 function updateBuildButton() {
   const btn = $("#btn-digest-build");
   const report = weekly.data?.report && weekly.data.date_from === weekly.from && weekly.data.date_to === weekly.to;
+  const [icon, label] = !report ? ["sparkles", "weekly.build"]
+    : weekly.shown === rangeKey() ? ["rotate-cw", "weekly.rebuild"] : ["eye", "weekly.show"];
   btn.disabled = Boolean(weekly.data?.running);
-  btn.innerHTML = `<i data-lucide="${report ? "rotate-cw" : "sparkles"}"></i><span>${esc(t(report ? "weekly.rebuild" : "weekly.build"))}</span>`;
+  btn.innerHTML = `<i data-lucide="${icon}"></i><span>${esc(t(label))}</span>`;
 }
 
 async function loadWeekly() {
@@ -566,6 +573,12 @@ async function loadWeekly() {
 
 async function buildWeekly() {
   weekly.error = null;
+  const saved = weekly.data?.report && weekly.data.date_from === weekly.from && weekly.data.date_to === weekly.to;
+  if (saved && weekly.shown !== rangeKey()) {  // a saved digest: the first press only shows it
+    weekly.shown = rangeKey();
+    return renderWeekly();
+  }
+  weekly.shown = rangeKey();
   try {
     weekly.data = await api("POST", "/api/weekly", { date_from: weekly.from, date_to: weekly.to });
   } catch (e) {
@@ -590,8 +603,9 @@ function renderSaved() {
 
 function renderWeekly() {
   const d = weekly.data;
-  const report = d?.report;
-  const error = weekly.error || d?.error;
+  const shown = weekly.shown === rangeKey();
+  const report = shown ? d?.report : null;
+  const error = weekly.error || (shown ? d?.error : null);
   const parts = [];
   if (d?.running) {
     const b = d.building;
@@ -628,7 +642,7 @@ function renderWeekly() {
         <ul>${x.actions.map(a => `<li><i data-lucide="circle-check"></i><span>${esc(a)}</span></li>`).join("")}</ul>
       </div>` : ""}</section>`).join(""));
     if (report.noise) parts.push(`<p class="weekly-noise"><i data-lucide="filter-x"></i><span><b>${esc(t("weekly.noise"))}:</b> ${esc(report.noise)}</span></p>`);
-  } else if (d && !d.running && !error) {
+  } else if (shown && d && !d.running && !error) {
     parts.push(`<div class="weekly-state"><i data-lucide="info"></i><span>${esc(t("weekly.empty"))}</span></div>`);
   }
   const body = $("#weekly-body");
@@ -649,7 +663,7 @@ function bindDigestView() {
     const preset = e.target.closest("[data-preset]");
     if (preset) return setRange(...presetRange(preset.dataset.preset));
     const saved = e.target.closest("[data-saved]");
-    if (saved) setRange(...saved.dataset.saved.split("/"));
+    if (saved) setRange(...saved.dataset.saved.split("/"), true, true);
   });
 }
 
