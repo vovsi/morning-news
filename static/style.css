@@ -349,7 +349,7 @@ textarea { resize: vertical; }
 .filter-item .source svg.lucide { width: 14px; height: 14px; margin-top: 3px; }
 .rule-meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .rule-meta .badge svg.lucide { width: 12px; height: 12px; }
-.profile-box { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--border); }
+.profile-box { margin-top: 16px; }
 .profile-box p { margin: 0 0 10px; }
 .quiz-box { margin-bottom: 24px; padding-bottom: 18px; border-bottom: 1px solid var(--border); }
 .quiz-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
