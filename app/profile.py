@@ -1,4 +1,4 @@
-"""What the AI knows about the user: the free-text "About me" and the answers of the questionnaire.
+"""What the AI knows about the user: the answers of the "About me" questionnaire.
 
 The questionnaire asks about life circumstances that make news relevant (home, family, work, transport,
 money…). Answers are kept as option ids plus free text, so they read right in any UI language.
@@ -11,7 +11,11 @@ from .db import SettingKey
 from .i18n import Lang, get_lang
 
 # Free text of one answer is cut to this many characters.
-ANSWER_MAX_CHARS = 500
+ANSWER_MAX_CHARS = 2000
+# "Doesn't concern me" notes from the feed are added to the answer of this question.
+NOTES_QUESTION = "dislikes"
+# The question whose answer is the user's address (outages).
+ADDRESS_QUESTION = "city"
 
 # id, texts per language: (label for the AI, question, hint), options: (id, {lang: label}).
 QUESTIONS: tuple[dict[str, Any], ...] = (
@@ -304,6 +308,26 @@ def answers_text(data: dict[str, dict[str, Any]] | None = None) -> str:
 
 
 def user_profile() -> str | None:
-    """Everything the AI is told about the user: the free text, then the questionnaire answers."""
-    text = "\n".join(part for part in ((db.get_setting(SettingKey.PROFILE) or "").strip(), answers_text()) if part)
-    return text or None
+    """Everything the AI is told about the user: the questionnaire answers."""
+    return answers_text() or None
+
+
+def address() -> str:
+    return answers().get(ADDRESS_QUESTION, {}).get("text", "")
+
+
+def _set_notes(text: str) -> None:
+    data = answers()
+    data[NOTES_QUESTION] = {"options": data.get(NOTES_QUESTION, {}).get("options", []), "text": text}
+    save_answers(data)
+
+
+def add_note(note: str) -> str:
+    """Add a "doesn't concern me" line to the answers; returns the answer's text before it (for undo)."""
+    previous = answers().get(NOTES_QUESTION, {}).get("text", "")
+    _set_notes(f"{previous.rstrip()}\n{note}".strip())
+    return previous
+
+
+def restore_notes(previous: str) -> None:
+    _set_notes(previous.strip())

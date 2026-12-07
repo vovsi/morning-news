@@ -3,8 +3,8 @@ import asyncio
 
 import pytest
 
-from app import db, feedback, main
-from app.db import Decision, DigestStatus, RuleKind, RuleState, SettingKey
+from app import db, feedback, main, profile
+from app.db import Decision, DigestStatus, RuleKind, RuleState
 from app.rules import Verdict
 
 RULES = [{"id": 1, "rule": "Не показывать: графики отключений"}, {"id": 2, "rule": "Не показывать: рекламу"}]
@@ -33,7 +33,7 @@ def database():
     db.connect()
     db.execute("DELETE FROM digests")
     db.execute("DELETE FROM filters")
-    db.set_setting(SettingKey.PROFILE, "живу в городе N")
+    profile.save_answers({"city": {"text": "город N"}, "dislikes": {"text": "гороскопы"}})
     yield
     db.close()
 
@@ -118,12 +118,12 @@ def test_not_relevant_adds_profile_line_and_undo_restores(monkeypatch):
     note = "Меня лично не касаются: графики по группам для всего города"
     r = asyncio.run(main.items_not_relevant(item_id, main.NotRelevantIn(rule_id=rule_id, note=note)))
     assert r["caught"] is True
-    assert db.get_setting(SettingKey.PROFILE) == f"живу в городе N\n{note}"
+    assert profile.answers()["dislikes"]["text"] == f"гороскопы\n{note}"
     item = db.query_one("SELECT decision, rule_id FROM digest_items WHERE id = ?", (item_id,))
     assert item == {"decision": Decision.HIDE, "rule_id": rule_id}
 
     asyncio.run(main.items_unhide(item_id, main.UnhideItemIn(previous_profile=r["previous_profile"])))
-    assert db.get_setting(SettingKey.PROFILE) == "живу в городе N"
+    assert profile.answers()["dislikes"]["text"] == "гороскопы"
     assert db.query_one("SELECT decision FROM digest_items WHERE id = ?", (item_id,))["decision"] == Decision.SHOW
     assert db.query_one("SELECT hits FROM filters WHERE id = ?", (rule_id,))["hits"] == 0
 

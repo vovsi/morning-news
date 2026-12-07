@@ -78,8 +78,8 @@ MESSAGES: dict[str, dict[str, str]] = {
     },
     # outages
     "outage.no_address": {
-        Lang.EN: "Add your address in Settings → My rules → About me",
-        Lang.RU: "Укажите адрес в Настройки → Мои правила → О себе",
+        Lang.EN: "Add your city and address in Settings → My rules → Questionnaire about me",
+        Lang.RU: "Укажите город и адрес в Настройки → Мои правила → Анкета о себе",
     },
     "outage.no_channels": {
         Lang.EN: "Add power or water channels in the Outages settings",

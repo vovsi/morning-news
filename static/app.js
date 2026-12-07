@@ -175,7 +175,7 @@ function showPanel(panel) {
   $$(".side-tab").forEach(t => t.classList.toggle("active", t.dataset.panel === panel));
   $$(".panel").forEach(p => p.classList.toggle("hidden", p.id !== `panel-${panel}`));
   history.replaceState(null, "", `#settings/${panel}`);
-  ({ telegram: renderTelegram, channels: loadChannels, prefs: () => { loadFilters(); loadProfile(); loadQuiz(); }, llm: renderLLM, interface: renderInterface })[panel]?.();
+  ({ telegram: renderTelegram, channels: loadChannels, prefs: () => { loadFilters(); loadQuiz(); }, llm: renderLLM, interface: renderInterface })[panel]?.();
 }
 
 /* ---------------- status ---------------- */
@@ -1565,19 +1565,6 @@ async function loadFilters() {
   icons();
 }
 
-async function loadProfile() {
-  try { $("#profile-input").value = (await api("GET", "/api/profile")).text; }
-  catch (e) { toast(e.message, "error"); }
-}
-
-async function saveProfile(ev) {
-  ev.preventDefault();
-  await withBusy($("#btn-profile"), async () => {
-    await api("PUT", "/api/profile", { text: $("#profile-input").value });
-    toast(t("profile.saved"), "success");
-  });
-}
-
 /* ---------------- "About me" questionnaire: answers tell the AI which news matter to the user ---------------- */
 
 const quiz = { questions: [], answers: {}, step: 0 };
@@ -2053,7 +2040,6 @@ function bind() {
 
   $("#filter-form").onsubmit = addFilter;
   $("#filter-input").onkeydown = e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) addFilter(e); };
-  $("#profile-form").onsubmit = saveProfile;
 
   $("#dislike-menu").onclick = e => {
     const item = e.target.closest("[data-kind]");

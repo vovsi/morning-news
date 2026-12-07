@@ -127,7 +127,7 @@ class NotRelevantIn(BaseModel):
 
 
 class UnhideItemIn(BaseModel):
-    # Put the profile back as it was before "not relevant" added a line to it.
+    # Put the questionnaire's "not interested" answer back as it was before "not relevant" added a line to it.
     previous_profile: str | None = None
 
 
@@ -151,10 +151,6 @@ class HighlightsIn(BaseModel):
 
 class QuestionnaireIn(BaseModel):
     answers: dict[str, dict]
-
-
-class ProfileIn(BaseModel):
-    text: str = ""
 
 
 class FastFilterIn(BaseModel):
@@ -557,16 +553,14 @@ async def items_hide(item_id: int, body: HideItemIn):
     return {"item_id": item_id, "rule": rule}
 
 
-@app.post("/api/items/{item_id}/not_relevant", summary="\"Doesn't concern me\": add a line to the profile, hide the item")
+@app.post("/api/items/{item_id}/not_relevant", summary="\"Doesn't concern me\": add a line to the questionnaire, hide the item")
 async def items_not_relevant(item_id: int, body: NotRelevantIn):
     note = body.note.strip()
     if not note:
         raise HTTPException(400, t("api.rule_empty"))
     item = _get_item(item_id)
     rule = _get_rule(body.rule_id)
-    previous = db.get_setting(SettingKey.PROFILE) or ""
-    profile = f"{previous.rstrip()}\n{note}".strip()
-    db.set_setting(SettingKey.PROFILE, profile)
+    previous = user_info.add_note(note)
     _set_item_decision(item, Decision.HIDE, rule["id"], rule["rule"])
     db.execute("UPDATE filters SET hits = hits + 1 WHERE id = ?", (rule["id"],))
     try:
@@ -586,7 +580,7 @@ async def items_unhide(item_id: int, body: UnhideItemIn):
         db.execute("UPDATE filters SET hits = MAX(hits - 1, 0) WHERE id = ?", (item["rule_id"],))
     _set_item_decision(item, Decision.SHOW, None, None)
     if body.previous_profile is not None:
-        db.set_setting(SettingKey.PROFILE, body.previous_profile.strip() or None)
+        user_info.restore_notes(body.previous_profile)
     return {"ok": True}
 
 
@@ -634,17 +628,6 @@ async def items_seen(body: SeenIn):
 
 
 # ---------- profile ----------
-
-@app.get("/api/profile", summary="Free-text info about the user for personal relevance")
-async def profile_get():
-    return {"text": db.get_setting(SettingKey.PROFILE) or ""}
-
-
-@app.put("/api/profile", summary="Save info about the user (address, district, work…)")
-async def profile_put(body: ProfileIn):
-    db.set_setting(SettingKey.PROFILE, body.text.strip() or None)
-    return {"text": body.text.strip()}
-
 
 @app.get("/api/questionnaire", summary="\"About me\" questionnaire: questions in the UI language and saved answers")
 async def questionnaire_get():
@@ -694,7 +677,7 @@ async def outages_settings():
     return {
         "channels": db.query("SELECT * FROM outage_channels ORDER BY utility, title COLLATE NOCASE"),
         "group": db.get_setting(SettingKey.OUTAGE_GROUP) or "",
-        "address": db.get_setting(SettingKey.PROFILE) or "",
+        "address": user_info.address(),
     }
 
 
