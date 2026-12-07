@@ -160,6 +160,7 @@ function showView(view, panel) {
   $$(".view").forEach(v => v.classList.toggle("hidden", v.id !== `view-${view}`));
   if (view === "settings") showPanel(panel || "telegram");
   else if (view === "outages") showOutageTab(panel || "dashboard");
+  else if (view === "digest") { history.replaceState(null, "", "#digest"); openDigestView(); }
   else history.replaceState(null, "", "#feed");
 }
 
@@ -426,42 +427,138 @@ function renderHighlights() {
   icons();
 }
 
-/* ---------------- weekly digest: 3 main shifts of the week and their impact on IT ---------------- */
+/* ---------------- digest of a period: the main shifts of the chosen days and their impact on IT ---------------- */
 
 const WEEKLY_POLL_MS = 2000;
-const weekly = { data: null, error: null, timer: null };
+// from/to — the chosen days ("YYYY-MM-DD"); pick — the first day while the last one is being chosen; month — the shown month.
+const weekly = { data: null, error: null, timer: null, days: {}, today: null, from: null, to: null, pick: null, month: null };
 const WEEKLY_HORIZONS = [{ key: "week", icon: "timer" }, { key: "month", icon: "calendar" }, { key: "year", icon: "telescope" }];
 
 const fmtUnix = (ts, opts) => new Date(ts * 1000).toLocaleString(LOCALE, opts);
+const parseDay = s => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+const addDays = (s, n) => { const d = parseDay(s); d.setDate(d.getDate() + n); return isoDay(d); };
+const fmtDayRange = (from, to) => from === to
+  ? parseDay(from).toLocaleDateString(LOCALE, { day: "numeric", month: "long" }) : `${fmtDay(from)} — ${fmtDay(to)}`;
 
-async function openWeekly() {
-  $("#weekly-modal").classList.remove("hidden");
-  weekly.error = null;
-  if (!weekly.data) $("#weekly-body").innerHTML = `<div class="weekly-state"><i data-lucide="loader-circle" class="spin"></i>${esc(t("weekly.loading"))}</div>`;
-  icons();
-  await loadWeekly();
-  if (weekly.data && !weekly.data.report && !weekly.data.running && !weekly.data.error) buildWeekly();
+function weekStart(day) {
+  const d = parseDay(day);
+  d.setDate(d.getDate() - (d.getDay() + 6) % 7);
+  return isoDay(d);
 }
 
-function closeWeekly() {
-  $("#weekly-modal").classList.add("hidden");
+function rangeNews(from, to) {
+  return Object.entries(weekly.days).reduce((sum, [day, n]) => sum + (day >= from && day <= to ? n : 0), 0);
+}
+
+async function openDigestView() {
+  try {
+    const d = await api("GET", "/api/archive/days");
+    weekly.days = d.days;
+    weekly.today = d.today;
+  } catch (e) {
+    weekly.today ||= isoDay(new Date());
+    toast(e.message, "error");
+  }
+  if (!weekly.from) setRange(weekStart(weekly.today), weekly.today, false);
+  renderCalendar();
+  await loadWeekly();
+}
+
+function setRange(from, to, load = true) {
+  [weekly.from, weekly.to] = from <= to ? [from, to] : [to, from];
+  weekly.pick = null;
+  weekly.month = weekly.to.slice(0, 7);
+  weekly.error = null;
+  renderCalendar();
+  if (load) loadWeekly();
+}
+
+function presetRange(preset) {
+  const today = weekly.today;
+  const monday = weekStart(today);
+  if (preset === "week") return [monday, today];
+  if (preset === "last_week") return [addDays(monday, -7), addDays(monday, -1)];
+  return [addDays(today, 1 - Number(preset)), today];
+}
+
+function pickDay(day) {
+  if (!weekly.pick) {
+    // The first click chooses one day; the second one makes it a range.
+    setRange(day, day);
+    weekly.pick = day;
+    renderCalendar();
+  } else {
+    setRange(weekly.pick, day);
+  }
+}
+
+function shiftMonth(step) {
+  const d = parseDay(`${weekly.month}-01`);
+  d.setMonth(d.getMonth() + step);
+  weekly.month = isoDay(d).slice(0, 7);
+  renderCalendar();
+}
+
+function renderCalendar() {
+  const first = parseDay(`${weekly.month}-01`);
+  const lead = (first.getDay() + 6) % 7;
+  const daysInMonth = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  const weekdays = Array.from({ length: 7 }, (_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(LOCALE, { weekday: "short" }));
+  const cells = Array.from({ length: lead }, () => "<span></span>");
+  for (let n = 1; n <= daysInMonth; n++) {
+    const day = `${weekly.month}-${String(n).padStart(2, "0")}`;
+    const news = weekly.days[day] || 0;
+    const cls = ["cal-day"];
+    if (news) cls.push("has-news");
+    if (day >= weekly.from && day <= weekly.to) cls.push("in-range");
+    if (day === weekly.from || day === weekly.to) cls.push("edge");
+    if (day === weekly.today) cls.push("today");
+    const title = news ? t("weekly.day_news", { n: news }) : t("weekly.legend_empty");
+    cells.push(`<button class="${cls.join(" ")}" data-day="${day}" title="${esc(title)}"${day > weekly.today ? " disabled" : ""}>${n}</button>`);
+  }
+  const nextDisabled = weekly.month >= weekly.today.slice(0, 7) ? " disabled" : "";
+  $("#digest-cal").innerHTML = `<div class="cal-head">
+      <button class="icon-btn" data-cal-step="-1" title="${esc(t("weekly.prev"))}"><i data-lucide="chevron-left"></i></button>
+      <span>${esc(`${first.toLocaleDateString(LOCALE, { month: "long" })} ${first.getFullYear()}`)}</span>
+      <button class="icon-btn" data-cal-step="1" title="${esc(t("weekly.next"))}"${nextDisabled}><i data-lucide="chevron-right"></i></button>
+    </div>
+    <div class="cal-grid">${weekdays.map(w => `<span class="cal-wd">${esc(w)}</span>`).join("")}${cells.join("")}</div>`;
+  const news = rangeNews(weekly.from, weekly.to);
+  $("#digest-range").innerHTML = `<b>${esc(fmtDayRange(weekly.from, weekly.to))}</b>
+    <div class="muted">${esc(weekly.pick ? t("weekly.pick_end") : news ? t("weekly.range_news", { n: news }) : t("weekly.no_news"))}</div>`;
+  $$("#view-digest [data-preset]").forEach(b => {
+    const [from, to] = presetRange(b.dataset.preset);
+    b.classList.toggle("active", from === weekly.from && to === weekly.to);
+  });
+  updateBuildButton();
+  icons();
+}
+
+function updateBuildButton() {
+  const btn = $("#btn-digest-build");
+  const report = weekly.data?.report && weekly.data.date_from === weekly.from && weekly.data.date_to === weekly.to;
+  btn.disabled = Boolean(weekly.data?.running) || !rangeNews(weekly.from, weekly.to);
+  btn.innerHTML = `<i data-lucide="${report ? "rotate-cw" : "sparkles"}"></i><span>${esc(t(report ? "weekly.rebuild" : "weekly.build"))}</span>`;
 }
 
 async function loadWeekly() {
   clearTimeout(weekly.timer);
+  const [from, to] = [weekly.from, weekly.to];
   try {
-    weekly.data = await api("GET", "/api/weekly");
+    const data = await api("GET", `/api/weekly?date_from=${from}&date_to=${to}`);
+    if (from !== weekly.from || to !== weekly.to) return;  // another period was chosen meanwhile
+    weekly.data = data;
   } catch (e) {
     weekly.error = e.message;
   }
   renderWeekly();
-  if (weekly.data?.running) weekly.timer = setTimeout(loadWeekly, WEEKLY_POLL_MS);
+  if (weekly.data?.running && !$("#view-digest").classList.contains("hidden")) weekly.timer = setTimeout(loadWeekly, WEEKLY_POLL_MS);
 }
 
 async function buildWeekly() {
   weekly.error = null;
   try {
-    weekly.data = await api("POST", "/api/weekly");
+    weekly.data = await api("POST", "/api/weekly", { date_from: weekly.from, date_to: weekly.to });
   } catch (e) {
     weekly.error = e.message;
   }
@@ -472,26 +569,37 @@ async function buildWeekly() {
   }
 }
 
+function renderSaved() {
+  const saved = weekly.data?.saved || [];
+  $("#digest-saved").classList.toggle("hidden", !saved.length);
+  $("#digest-saved").innerHTML = saved.length ? `<div class="digest-saved-head">${esc(t("weekly.saved"))}</div>
+    <div class="digest-saved-list">${saved.map(s => {
+      const active = s.date_from === weekly.from && s.date_to === weekly.to ? " active" : "";
+      return `<button class="btn small ghost${active}" data-saved="${s.date_from}/${s.date_to}" title="${esc(t("weekly.saved_shifts", { n: s.shifts }))}">${esc(fmtDayRange(s.date_from, s.date_to))}</button>`;
+    }).join("")}</div>` : "";
+}
+
 function renderWeekly() {
   const d = weekly.data;
   const report = d?.report;
   const error = weekly.error || d?.error;
   const parts = [];
   if (d?.running) {
+    const b = d.building;
     parts.push(`<div class="callout"><i data-lucide="loader-circle" class="spin"></i><div>
-      <b>${esc(t("weekly.building", { done: d.done, total: d.total }))}</b>
+      <b>${esc(t("weekly.building", { from: fmtDay(b.date_from), to: fmtDay(b.date_to), done: d.done, total: d.total }))}</b>
       <div class="muted">${esc(t("weekly.building_hint"))}</div></div></div>`);
   } else if (error) {
     parts.push(`<div class="weekly-state"><i data-lucide="circle-alert"></i><span>${esc(error)}</span></div>`);
   }
-  const button = d?.running ? "" : `<button class="btn small" data-weekly-build><i data-lucide="${report ? "rotate-cw" : "sparkles"}"></i>${esc(t(report ? "weekly.rebuild" : "weekly.build"))}</button>`;
   if (report) {
     const meta = t("weekly.meta", {
       from: fmtUnix(report.period_from, { day: "numeric", month: "long" }),
+      to: fmtUnix(report.period_to - 1, { day: "numeric", month: "long" }),
       news: report.news_count,
       at: fmtUnix(report.created_at, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }),
     });
-    parts.push(`<div class="weekly-meta"><span class="muted">${esc(meta)}</span>${button}</div>`);
+    parts.push(`<div class="weekly-meta"><span class="muted">${esc(meta)}</span></div>`);
     parts.push(report.shifts.map((x, n) => `<section class="weekly-shift">
       <h4><span class="weekly-n">${n + 1}</span><span>${esc(x.title)}</span></h4>
       ${x.summary ? `<p class="weekly-summary">${esc(x.summary)}</p>` : ""}
@@ -506,11 +614,29 @@ function renderWeekly() {
         <ul>${x.actions.map(a => `<li><i data-lucide="circle-check"></i><span>${esc(a)}</span></li>`).join("")}</ul>
       </div>` : ""}</section>`).join(""));
     if (report.noise) parts.push(`<p class="weekly-noise"><i data-lucide="filter-x"></i><span><b>${esc(t("weekly.noise"))}:</b> ${esc(report.noise)}</span></p>`);
-  } else if (d && !d.running) {
-    parts.push(`<div class="weekly-meta"><span class="muted">${esc(t("weekly.empty"))}</span>${button}</div>`);
+  } else if (d && !d.running && !error) {
+    parts.push(`<div class="weekly-state"><i data-lucide="info"></i><span>${esc(t("weekly.empty"))}</span></div>`);
   }
-  $("#weekly-body").innerHTML = parts.join("");
+  const body = $("#weekly-body");
+  body.innerHTML = parts.join("");
+  body.classList.toggle("hidden", !parts.length);
+  renderSaved();
+  updateBuildButton();
   icons();
+}
+
+function bindDigestView() {
+  $("#btn-digest-build").onclick = buildWeekly;
+  $("#view-digest").addEventListener("click", e => {
+    const day = e.target.closest("[data-day]");
+    if (day && !day.disabled) return pickDay(day.dataset.day);
+    const step = e.target.closest("[data-cal-step]");
+    if (step && !step.disabled) return shiftMonth(Number(step.dataset.calStep));
+    const preset = e.target.closest("[data-preset]");
+    if (preset) return setRange(...presetRange(preset.dataset.preset));
+    const saved = e.target.closest("[data-saved]");
+    if (saved) setRange(...saved.dataset.saved.split("/"));
+  });
 }
 
 /* The full news in a window; opening it counts as reading it. */
@@ -1800,7 +1926,6 @@ function bind() {
   $(".brand").onclick = reloadFeed;
   $$(".side-tab").forEach(t => t.onclick = () => showPanel(t.dataset.panel));
   $("#btn-build").onclick = buildDigest;
-  $("#btn-weekly").onclick = openWeekly;
   $("#btn-period").onclick = () => togglePeriodPicker(true);
   $("#period-clear").onclick = () => togglePeriodPicker(false);
   $("#period-from").onchange = onPeriodChange;
@@ -1883,10 +2008,6 @@ function bind() {
     const spoiler = e.target.closest(".spoiler");
     if (spoiler) spoiler.classList.add("open");
   };
-  $("#weekly-modal").onclick = e => {
-    if (e.target.id === "weekly-modal" || e.target.closest("[data-close]")) return closeWeekly();
-    if (e.target.closest("[data-weekly-build]")) buildWeekly();
-  };
   $("#lightbox").onclick = () => $("#lightbox").classList.add("hidden");
   document.onkeydown = e => {
     if (e.key === "Escape") {
@@ -1894,7 +2015,6 @@ function bind() {
       if (!$("#lightbox").classList.contains("hidden")) return $("#lightbox").classList.add("hidden");
       closeSources();
       closeNews();
-      closeWeekly();
       $("#modal").classList.add("hidden");
       closeDislikeMenu();
       closeRuleModal();
@@ -1954,9 +2074,10 @@ async function init() {
   bindSeen();
   bind();
   bindOutages();
+  bindDigestView();
   icons();
   const [view, panel] = location.hash.replace("#", "").split("/");
-  showView(["settings", "outages"].includes(view) ? view : "feed", panel);
+  showView(["settings", "outages", "digest"].includes(view) ? view : "feed", panel);
   const s = await refreshStatus();
   try {
     await resendPendingSeen();

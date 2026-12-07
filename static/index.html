@@ -21,6 +21,7 @@
   </a>
   <nav class="tabs">
     <button class="tab active" data-view="feed"><i data-lucide="newspaper"></i><span data-i18n="nav.feed"></span></button>
+    <button class="tab" data-view="digest"><i data-lucide="calendar-days"></i><span data-i18n="nav.digest"></span></button>
     <button class="tab" data-view="outages"><i data-lucide="plug-zap"></i><span data-i18n="nav.outages"></span></button>
   </nav>
   <div class="status-pills">
@@ -48,7 +49,6 @@
         <button class="btn ghost" id="btn-reset" data-i18n-title="hero.reset_title"><i data-lucide="rotate-ccw"></i><span data-i18n="hero.reset"></span></button>
         <button class="btn ghost" id="btn-refilter" data-i18n-title="hero.refilter_title"><i data-lucide="list-filter"></i><span data-i18n="hero.refilter"></span></button>
         <button class="btn ghost" id="btn-period" data-i18n-title="period.pick_title"><i data-lucide="calendar-range"></i><span data-i18n="period.pick"></span></button>
-        <button class="btn ghost" id="btn-weekly" data-i18n-title="weekly.button_title"><i data-lucide="calendar-days"></i><span data-i18n="weekly.button"></span></button>
         <button class="btn primary" id="btn-build"><i data-lucide="sparkles"></i><span data-i18n="hero.build"></span></button>
       </div>
       <div class="highlights hidden" id="highlights"></div>
@@ -78,6 +78,33 @@
     </div>
 
     <div id="feed" class="feed"></div>
+  </section>
+
+  <!-- ================= DIGEST OF A PERIOD ================= -->
+  <section class="view hidden" id="view-digest">
+    <div class="card digest-period">
+      <h1><i data-lucide="calendar-days"></i> <span data-i18n="weekly.title"></span></h1>
+      <p class="muted" data-i18n="weekly.hint"></p>
+      <div class="digest-picker">
+        <div class="cal" id="digest-cal"></div>
+        <div class="digest-side">
+          <div class="digest-presets">
+            <button class="btn small ghost" data-preset="week"><span data-i18n="weekly.preset_week"></span></button>
+            <button class="btn small ghost" data-preset="last_week"><span data-i18n="weekly.preset_last_week"></span></button>
+            <button class="btn small ghost" data-preset="7"><span data-i18n="weekly.preset_7"></span></button>
+            <button class="btn small ghost" data-preset="30"><span data-i18n="weekly.preset_30"></span></button>
+          </div>
+          <div class="digest-range" id="digest-range"></div>
+          <button class="btn primary" id="btn-digest-build"><i data-lucide="sparkles"></i><span data-i18n="weekly.build"></span></button>
+          <div class="cal-legend">
+            <span><i class="cal-dot has-news"></i><span data-i18n="weekly.legend_news"></span></span>
+            <span><i class="cal-dot"></i><span data-i18n="weekly.legend_empty"></span></span>
+          </div>
+          <div class="digest-saved" id="digest-saved"></div>
+        </div>
+      </div>
+    </div>
+    <div class="card digest-result hidden" id="weekly-body"></div>
   </section>
 
   <!-- ================= OUTAGES ================= -->
@@ -279,16 +306,6 @@
       <button class="icon-btn" data-close><i data-lucide="x"></i></button>
     </div>
     <div id="news-body"></div>
-  </div>
-</div>
-
-<div class="modal hidden" id="weekly-modal">
-  <div class="modal-box card weekly-box" role="dialog" aria-modal="true">
-    <div class="modal-head">
-      <h3><i data-lucide="calendar-days"></i> <span data-i18n="weekly.title"></span></h3>
-      <button class="icon-btn" data-close><i data-lucide="x"></i></button>
-    </div>
-    <div id="weekly-body"></div>
   </div>
 </div>
 

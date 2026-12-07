@@ -134,8 +134,8 @@ PROMPTS: dict[str, dict] = {
         ),
         "source_post": "ПОСТ {n} (канал «{channel}»)",
         "weekly_map": (
-            "Ты аналитик, который готовит недельный обзор новостей для IT-специалиста. "
-            "Дана часть новостей за неделю (дата, канал, текст). "
+            "Ты аналитик, который готовит обзор новостей за период для IT-специалиста. "
+            "Дана часть новостей за выбранный период (дата, канал, текст). "
             "Выпиши значимые события и сдвиги: решения власти, экономика, рынки, технологии, ИИ, "
             "кибербезопасность, регулирование, крупные события войны и в мире — всё, что может изменить "
             "условия жизни и работы. Отбрось информационный шум: рекламу, самопиар, мнения и заявления без "
@@ -145,10 +145,12 @@ PROMPTS: dict[str, dict] = {
             "Пиши на русском. Если значимого нет — ответь «—»."
         ),
         "weekly": (
-            "Ты аналитик, который готовит недельный обзор для IT-специалиста. "
-            "Дана выжимка значимых событий из новостей за эту неделю (из базы уже загруженных новостей). "
-            "Выдели 3 главных сдвига за эту неделю, отбрось информационный шум и оцени, как это повлияет "
-            "на IT в будущем: через неделю, через месяц, через год. "
+            "Ты аналитик, который готовит обзор за период для IT-специалиста. "
+            "Дана выжимка значимых событий из новостей за выбранный период (из базы уже загруженных новостей). "
+            "Выдели все главные сдвиги за этот период — столько, сколько их действительно есть, без ограничения "
+            "по числу; не дроби один сдвиг на несколько и не добавляй мелочи ради количества. "
+            "Расположи их от самого важного к менее важному. Отбрось информационный шум и оцени, как каждый сдвиг "
+            "повлияет на IT в будущем: через неделю, через месяц, через год. "
             "Сдвиг — это изменение, а не отдельный инцидент: опирайся на несколько событий, если они "
             "складываются в тенденцию. Только факты из выжимки, без выдумок.\n"
             "Пиши просто и понятно, как умному другу: короткие предложения, обычные слова, без канцелярита, "
@@ -168,7 +170,7 @@ PROMPTS: dict[str, dict] = {
             "\"week\": \"…\", \"month\": \"…\", \"year\": \"…\", \"actions\": [\"…\"]}], \"noise\": \"…\"}."
         ),
         "weekly_entry": "[{date}] канал «{channel}»",
-        "weekly_notes": "ВЫЖИМКА СОБЫТИЙ НЕДЕЛИ",
+        "weekly_notes": "ВЫЖИМКА СОБЫТИЙ ЗА ПЕРИОД",
         "highlights": (
             "Ты разбираешь новостную ленту для человека, у которого нет времени читать всё. "
             "Даны новости (номер в квадратных скобках, канал, текст) и, если есть, сведения о пользователе.\n"
@@ -411,8 +413,8 @@ PROMPTS: dict[str, dict] = {
         ),
         "source_post": "POST {n} (channel “{channel}”)",
         "weekly_map": (
-            "You are an analyst preparing a weekly news review for an IT professional. "
-            "You get a part of this week's news (date, channel, text). "
+            "You are an analyst preparing a news review of a period for an IT professional. "
+            "You get a part of the chosen period's news (date, channel, text). "
             "List the significant events and shifts: government decisions, economy, markets, technology, AI, "
             "cybersecurity, regulation, major war and world events — anything that may change the conditions "
             "of life and work. Drop the noise: ads, self-promotion, opinions and statements with no decision, "
@@ -422,10 +424,12 @@ PROMPTS: dict[str, dict] = {
             "Write in English. If nothing is significant, reply “—”."
         ),
         "weekly": (
-            "You are an analyst preparing a weekly review for an IT professional. "
-            "You get a digest of the significant events from this week's news (from the already loaded news). "
-            "Pick the 3 main shifts of this week, drop the information noise and assess how they will affect "
-            "IT in the future: in a week, in a month, in a year. "
+            "You are an analyst preparing a review of a period for an IT professional. "
+            "You get a digest of the significant events from the chosen period's news (from the already loaded news). "
+            "Pick all the main shifts of this period — as many as there really are, with no limit on their number; "
+            "don't split one shift into several and don't add minor ones to make up the count. "
+            "Order them from the most important to the less important. Drop the information noise and assess how "
+            "each shift will affect IT in the future: in a week, in a month, in a year. "
             "A shift is a change, not a single incident: build on several events when they add up to a trend. "
             "Only facts from the digest, nothing made up.\n"
             "Write simply and clearly, as to a smart friend: short sentences, plain words, no jargon, "
@@ -445,7 +449,7 @@ PROMPTS: dict[str, dict] = {
             "\"week\": \"…\", \"month\": \"…\", \"year\": \"…\", \"actions\": [\"…\"]}], \"noise\": \"…\"}."
         ),
         "weekly_entry": "[{date}] channel “{channel}”",
-        "weekly_notes": "DIGEST OF THE WEEK'S EVENTS",
+        "weekly_notes": "DIGEST OF THE PERIOD'S EVENTS",
         "highlights": (
             "You sort a news feed for a person who has no time to read it all. "
             "You get the news (number in square brackets, channel, text) and, if any, information about the user.\n"
@@ -702,8 +706,7 @@ HIGHLIGHTS_SCHEMA = {
 # Text of each news item given to the "Most important" pick is halved down to this on context overflow.
 HIGHLIGHTS_MIN_ITEM_CHARS = 150
 
-# Weekly digest: 3 main shifts of the week and their impact on IT.
-WEEKLY_SHIFTS = 3
+# Digest of a period: all main shifts of the chosen days and their impact on IT.
 WEEKLY_SHIFT_FIELDS = ("title", "summary", "week", "month", "year")
 # Lists of short lines: key facts from the news, steps the user can take.
 WEEKLY_LIST_FIELDS = ("facts", "actions")
@@ -727,7 +730,7 @@ WEEKLY_SCHEMA = {
     "required": ["shifts", "noise"],
     "additionalProperties": False,
 }
-WEEKLY_MAX_TOKENS = 3072
+WEEKLY_MAX_TOKENS = 8192
 WEEKLY_MAX_LIST = 3
 # The map step's answer when a part of the news has nothing significant.
 WEEKLY_NOTHING = ("—", "-")
@@ -1153,7 +1156,7 @@ class LLMService:
         return result[:limit]
 
     async def weekly_notes(self, entries: list[str]) -> str:
-        """Significant events of a part of the week's news, as "• " lines; empty when there are none.
+        """Significant events of a part of the period's news, as "• " lines; empty when there are none.
 
         A part that does not fit into the model context is split in two; a single news is cut.
         """
@@ -1174,7 +1177,7 @@ class LLMService:
         return "" if notes in WEEKLY_NOTHING else notes
 
     async def weekly_shifts(self, notes: str, profile: str | None = None) -> dict:
-        """{"shifts": [{"title", "summary", "facts", "week", "month", "year", "actions"}], "noise"} from the week's notes."""
+        """{"shifts": [{"title", "summary", "facts", "week", "month", "year", "actions"}], "noise"} from the period's notes."""
         p = _prompts()
         user = f"{_profile_block(profile)}{p['weekly_notes']}:\n{notes}"
         raw = await self.chat(p["weekly"], user, WEEKLY_SCHEMA, max_tokens=WEEKLY_MAX_TOKENS)
@@ -1199,7 +1202,7 @@ class LLMService:
                 result.append(entry)
         if not result:
             raise LLMError(t("llm.parse_failed", error=raw[:200]))
-        return {"shifts": result[:WEEKLY_SHIFTS], "noise": str(answer.get("noise") or "").strip()}
+        return {"shifts": result, "noise": str(answer.get("noise") or "").strip()}
 
     async def analyze_outages(
         self, utility: str, profile: str, group: str | None, now: str, posts: list[dict],

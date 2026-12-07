@@ -1,6 +1,6 @@
-"""Weekly digest: the 3 main shifts of the current week from the news archive and their impact on IT.
+"""Digest of a period: the main shifts of the chosen days from the news archive and their impact on IT.
 
-The week's news do not fit into one request: they go to the AI in parts (each part gives notes on its
+The period's news do not fit into one request: they go to the AI in parts (each part gives notes on its
 significant events), then the notes of all parts give the shifts. Runs in the background; the UI polls
 the state. The result is saved to archive.trend_reports.
 """
@@ -8,7 +8,7 @@ import asyncio
 import json
 import logging
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from . import archive, db
@@ -28,15 +28,26 @@ class WeeklyError(Exception):
     pass
 
 
-def week_bounds(now: datetime | None = None) -> tuple[datetime, datetime]:
-    """Monday 00:00 of the current week in the app's timezone, and now."""
+def week_bounds(now: datetime | None = None) -> tuple[date, date]:
+    """Monday of the current week in the app's timezone, and today: the default period."""
+    today = (now or datetime.now(settings.timezone)).date()
+    return today - timedelta(days=today.weekday()), today
+
+
+def _midnight(day: date) -> datetime:
+    return datetime.combine(day, time(), settings.timezone)
+
+
+def period_bounds(date_from: date, date_to: date, now: datetime | None = None) -> tuple[datetime, datetime]:
+    """00:00 of the first day and the end of the last day (now, if it is today), in the app's timezone."""
+    if date_from > date_to:
+        date_from, date_to = date_to, date_from
     now = now or datetime.now(settings.timezone)
-    start = (now - timedelta(days=now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
-    return start, now
+    return _midnight(date_from), min(_midnight(date_to + timedelta(days=1)), now)
 
 
 def _entries(since: datetime, until: datetime) -> list[str]:
-    """The week's unique news as prompt entries, in posting order."""
+    """The period's unique news as prompt entries, in posting order."""
     p = _prompts()
     sources = {row["id"]: row["title"] for row in db.query("SELECT id, title FROM archive.sources")}
     entries = []
@@ -63,11 +74,22 @@ def _parts(entries: list[str], limit: int) -> list[list[str]]:
     return parts
 
 
-def latest_report(since: datetime) -> dict[str, Any] | None:
-    """The last saved weekly digest of the week starting at `since`, in the UI language."""
+def _day(ts: int) -> str:
+    return datetime.fromtimestamp(ts, settings.timezone).date().isoformat()
+
+
+def _last_day(period_to: int) -> str:
+    """The last day a digest covers: its end is exclusive (midnight after it, or the moment it was built)."""
+    return _day(period_to - 1)
+
+
+def latest_report(date_from: date, date_to: date) -> dict[str, Any] | None:
+    """The last saved digest of the period from `date_from` to `date_to` inclusive, in the UI language."""
     rows = db.query(
-        "SELECT * FROM archive.trend_reports WHERE query = ? AND period_from = ? ORDER BY id DESC",
-        (TrendQuery.WEEKLY, int(since.timestamp())),
+        "SELECT * FROM archive.trend_reports WHERE query = ? AND period_from = ? AND period_to > ? "
+        "AND period_to <= ? ORDER BY id DESC",
+        (TrendQuery.WEEKLY, int(_midnight(date_from).timestamp()), int(_midnight(date_to).timestamp()),
+         int(_midnight(date_to + timedelta(days=1)).timestamp())),
     )
     for row in rows:
         report = json.loads(row["report"])
@@ -80,6 +102,28 @@ def latest_report(since: datetime) -> dict[str, Any] | None:
     return None
 
 
+def saved_periods(limit: int = 20) -> list[dict[str, Any]]:
+    """Periods with a saved digest in the UI language, the last built first."""
+    rows = db.query(
+        "SELECT period_from, period_to, news_count, report, created_at FROM archive.trend_reports "
+        "WHERE query = ? ORDER BY id DESC",
+        (TrendQuery.WEEKLY,),
+    )
+    periods: dict[tuple[str, str], dict[str, Any]] = {}
+    for row in rows:
+        report = json.loads(row["report"])
+        key = (_day(row["period_from"]), _last_day(row["period_to"]))
+        if report.get("lang") != get_lang() or key in periods:
+            continue
+        periods[key] = {
+            "date_from": key[0], "date_to": key[1], "shifts": len(report.get("shifts", [])),
+            "news_count": row["news_count"], "created_at": row["created_at"],
+        }
+        if len(periods) == limit:
+            break
+    return list(periods.values())
+
+
 class WeeklyRunner:
     def __init__(self, llm: LLMService) -> None:
         self.llm = llm
@@ -87,20 +131,31 @@ class WeeklyRunner:
         self.done = 0
         self.total = 0
         self.error: str | None = None
+        self.date_from: date | None = None
+        self.date_to: date | None = None
         self._task: asyncio.Task | None = None
 
     def state(self) -> dict[str, Any]:
-        return {"running": self.running, "done": self.done, "total": self.total, "error": self.error}
+        return {
+            "running": self.running, "done": self.done, "total": self.total, "error": self.error,
+            "building": {"date_from": self.date_from.isoformat(), "date_to": self.date_to.isoformat()}
+            if self.date_from and self.date_to else None,
+        }
 
-    def start(self) -> None:
+    def start(self, date_from: date, date_to: date) -> None:
         if self.running:
             raise WeeklyError(t("weekly.running"))
-        since, until = week_bounds()
+        if date_from > date_to:
+            date_from, date_to = date_to, date_from
+        if date_from > datetime.now(settings.timezone).date():
+            raise WeeklyError(t("weekly.future"))
+        since, until = period_bounds(date_from, date_to)
         entries = _entries(since, until)
         if not entries:
             raise WeeklyError(t("weekly.no_news"))
         parts = _parts(entries, settings.weekly_part_chars)
         self.running, self.done, self.total, self.error = True, 0, len(parts) + 1, None
+        self.date_from, self.date_to = date_from, date_to
         # The task inherits the request's language (context variable).
         self._task = asyncio.create_task(self._run(since, until, len(entries), parts))
 
@@ -130,7 +185,7 @@ class WeeklyRunner:
         except (LLMError, WeeklyError) as e:
             self.error = str(e)
         except Exception as e:  # noqa: BLE001 — the UI must learn that the run is over
-            log.exception("weekly digest failed")
+            log.exception("digest of a period failed")
             self.error = repr(e)
         finally:
             self.running = False

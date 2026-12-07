@@ -1,7 +1,7 @@
-"""Weekly digest: news split into parts for the AI, the week's bounds, parsing of the shifts."""
+"""Digest of a period: news split into parts for the AI, the period's bounds, parsing of the shifts."""
 import asyncio
 import json
-from datetime import datetime
+from datetime import date, datetime
 
 import pytest
 
@@ -16,11 +16,17 @@ def test_parts_keep_order_and_limit():
     assert parts == [["a" * 40, "b" * 40], ["c" * 40], ["d" * 100]]
 
 
-def test_week_starts_on_monday_midnight():
+def test_default_period_is_current_week():
     now = datetime(2026, 12, 6, 15, 30, tzinfo=settings.timezone)  # Sunday
-    start, end = weekly.week_bounds(now)
-    assert start == datetime(2026, 11, 30, tzinfo=settings.timezone)
-    assert end == now
+    assert weekly.week_bounds(now) == (date(2026, 11, 30), date(2026, 12, 6))
+
+
+def test_period_bounds_cover_whole_days_up_to_now():
+    now = datetime(2026, 12, 6, 15, 30, tzinfo=settings.timezone)
+    start, end = weekly.period_bounds(date(2026, 12, 3), date(2026, 12, 1), now)  # swapped
+    assert start == datetime(2026, 12, 1, tzinfo=settings.timezone)
+    assert end == datetime(2026, 12, 4, tzinfo=settings.timezone)
+    assert weekly.period_bounds(date(2026, 12, 5), date(2026, 12, 6), now)[1] == now
 
 
 def _service(answer):
@@ -33,13 +39,13 @@ def _service(answer):
     return service
 
 
-def test_shifts_parsed_and_cut_to_three():
+def test_shifts_parsed_without_count_limit():
     shifts = [{"title": f"«Сдвиг {n}»", "summary": "s", "facts": ["f1", " ", "f2", "f3", "f4"],
                "week": "w", "month": "m", "year": "y", "actions": ["Проверить", ""]} for n in range(5)]
     shifts.insert(1, {"title": " ", "summary": "", "week": "", "month": "", "year": ""})
     service = _service(json.dumps({"shifts": shifts, "noise": "реклама"}, ensure_ascii=False))
     result = asyncio.run(service.weekly_shifts("• событие"))
-    assert [s["title"] for s in result["shifts"]] == ["Сдвиг 0", "Сдвиг 1", "Сдвиг 2"]
+    assert [s["title"] for s in result["shifts"]] == [f"Сдвиг {n}" for n in range(5)]
     assert result["noise"] == "реклама"
     assert result["shifts"][0]["facts"] == ["f1", "f2", "f3"]
     assert result["shifts"][0]["actions"] == ["Проверить"]

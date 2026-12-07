@@ -62,7 +62,7 @@ class Utility:
 
 class TrendQuery:
     """What a saved report in archive.trend_reports is."""
-    WEEKLY = "weekly_shifts"  # weekly digest: 3 main shifts of the week and their impact on IT
+    WEEKLY = "weekly_shifts"  # digest of a period: the main shifts of the chosen days and their impact on IT
 
 
 class ItemRestored:

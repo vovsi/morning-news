@@ -133,6 +133,23 @@ def iter_texts(
         last_posted, last_id = rows[-1]["posted_at"], rows[-1]["id"]
 
 
+# News are counted per day in buckets of this many seconds: fits every UTC offset (some are :30 or :45).
+DAY_BUCKET_SECONDS = 900
+
+
+def news_days() -> dict[str, int]:
+    """Unique news per day of the app's timezone ("YYYY-MM-DD"), for the whole archive."""
+    counts: dict[str, int] = {}
+    rows = db.query(
+        "SELECT posted_at / ? AS bucket, COUNT(*) AS n FROM archive.news WHERE dup_of IS NULL GROUP BY bucket",
+        (DAY_BUCKET_SECONDS,),
+    )
+    for row in rows:
+        day = datetime.fromtimestamp(row["bucket"] * DAY_BUCKET_SECONDS, settings.timezone).date().isoformat()
+        counts[day] = counts.get(day, 0) + row["n"]
+    return counts
+
+
 def stats() -> dict[str, Any]:
     total = db.query_one(
         "SELECT COUNT(*) AS news, SUM(dup_of IS NULL) AS unique_news, MIN(posted_at) AS first, "

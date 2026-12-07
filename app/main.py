@@ -833,26 +833,41 @@ async def digests_reset():
     return {"ok": True}
 
 
-# ---------- weekly digest ----------
+# ---------- digest of a period ----------
 
-def _weekly_payload() -> dict:
-    since, until = weekly.week_bounds()
+class WeeklyIn(BaseModel):
+    date_from: date
+    date_to: date
+
+
+def _weekly_payload(date_from: date | None, date_to: date | None) -> dict:
+    if not date_from or not date_to:
+        date_from, date_to = weekly.week_bounds()
+    if date_from > date_to:
+        date_from, date_to = date_to, date_from
     return {
-        "week_from": int(since.timestamp()), "now": int(until.timestamp()),
-        "report": weekly.latest_report(since), **weekly_runner.state(),
+        "date_from": date_from.isoformat(), "date_to": date_to.isoformat(),
+        "report": weekly.latest_report(date_from, date_to), "saved": weekly.saved_periods(),
+        **weekly_runner.state(),
     }
 
 
-@app.get("/api/weekly", summary="Weekly digest of the current week (last saved) and the state of its build")
-async def weekly_get():
-    return _weekly_payload()
+@app.get("/api/weekly", summary="Digest of a period (last saved), saved periods and the state of a build")
+async def weekly_get(date_from: date | None = None, date_to: date | None = None):
+    """Without dates: the current week (Monday to today)."""
+    return _weekly_payload(date_from, date_to)
 
 
-@app.post("/api/weekly", summary="Build the weekly digest: 3 main shifts of the week and their impact on IT")
-async def weekly_build():
+@app.post("/api/weekly", summary="Build the digest of a period: the main shifts and their impact on IT")
+async def weekly_build(body: WeeklyIn):
     """Runs in the background: the state and the result come from GET /api/weekly."""
-    weekly_runner.start()
-    return _weekly_payload()
+    weekly_runner.start(body.date_from, body.date_to)
+    return _weekly_payload(body.date_from, body.date_to)
+
+
+@app.get("/api/archive/days", summary="Unique news per day of the archive, for the digest calendar")
+async def archive_days():
+    return {"days": archive.news_days(), "today": datetime.now(settings.timezone).date().isoformat()}
 
 
 # ---------- news archive (read-only: news can't be deleted) ----------

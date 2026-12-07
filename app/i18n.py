@@ -158,18 +158,22 @@ MESSAGES: dict[str, dict[str, str]] = {
         Lang.EN: "Digest not found",
         Lang.RU: "Сводка не найдена",
     },
-    # weekly digest
+    # digest of a period
     "weekly.running": {
-        Lang.EN: "The weekly digest is already being built",
-        Lang.RU: "Недельный дайджест уже собирается",
+        Lang.EN: "A digest is already being built",
+        Lang.RU: "Дайджест уже собирается",
     },
     "weekly.no_news": {
-        Lang.EN: "No news loaded this week — get the news first",
-        Lang.RU: "За эту неделю новостей нет — сначала получите новости",
+        Lang.EN: "No news loaded for these days — pick days marked green",
+        Lang.RU: "За эти дни новостей нет — выберите дни, отмеченные зелёным",
     },
     "weekly.no_events": {
-        Lang.EN: "The AI found nothing significant in this week's news",
-        Lang.RU: "Нейросеть не нашла в новостях недели ничего значимого",
+        Lang.EN: "The AI found nothing significant in the news of these days",
+        Lang.RU: "Нейросеть не нашла в новостях за эти дни ничего значимого",
+    },
+    "weekly.future": {
+        Lang.EN: "The period starts in the future",
+        Lang.RU: "Период начинается в будущем",
     },
     # LM Studio
     "llm.unavailable_url": {
