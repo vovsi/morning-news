@@ -333,6 +333,8 @@ const I18N = {
     "iface.title": "Interface",
     "iface.language": "Language",
     "iface.language_hint": "New AI rules are written in this language too. Existing rules stay as they are.",
+    "iface.highlights": "Show the “Most important” block",
+    "iface.highlights_hint": "The AI picks the most important news at the top of the feed. Turned off, no request is sent to the AI.",
   },
 
   ru: {
@@ -663,6 +665,8 @@ const I18N = {
     "iface.title": "Интерфейс",
     "iface.language": "Язык",
     "iface.language_hint": "На этом языке нейросеть будет писать и новые правила. Уже созданные правила не меняются.",
+    "iface.highlights": "Показывать блок «Самое важное»",
+    "iface.highlights_hint": "Нейросеть выбирает главные новости вверху ленты. Если выключить, запрос к нейросети не отправляется.",
   },
 };
 

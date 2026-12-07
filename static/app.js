@@ -354,13 +354,18 @@ const HIGHLIGHTS_MIN_NEWS = 3;  // fewer news in the feed: nothing to pick from,
 
 // ids: the news the pick was asked for; items: [{id, title}] most important first.
 const highlights = { digestId: null, ids: null, items: null, loading: false, error: null, token: 0 };
+const HIGHLIGHTS_OFF_KEY = "highlights_off";  // set in Settings → Interface; stored per browser
+
+function highlightsEnabled() {
+  try { return localStorage.getItem(HIGHLIGHTS_OFF_KEY) !== "1"; } catch { return true; }
+}
 
 /* The pick is reused while the feed only loses news (hidden, read); news it never saw ask for a new one. */
 function updateHighlights() {
   const h = highlights;
   const digestId = state.current?.digest?.id;
   const ids = state.feedIds;
-  if (!digestId || ids.length < HIGHLIGHTS_MIN_NEWS) {
+  if (!highlightsEnabled() || !digestId || ids.length < HIGHLIGHTS_MIN_NEWS) {
     h.token++;
     Object.assign(h, { digestId: null, ids: null, items: null, loading: false, error: null });
     $("#highlights").classList.add("hidden");
@@ -1520,6 +1525,15 @@ function renderInterface() {
     .map(([code, meta]) => `<option value="${code}" ${code === LANG ? "selected" : ""}>${esc(meta.name)}</option>`)
     .join("");
   select.onchange = () => setLang(select.value);
+  const toggle = $("#highlights-toggle");
+  toggle.checked = highlightsEnabled();
+  toggle.onchange = () => {
+    try {
+      if (toggle.checked) localStorage.removeItem(HIGHLIGHTS_OFF_KEY);
+      else localStorage.setItem(HIGHLIGHTS_OFF_KEY, "1");
+    } catch { /* storage unavailable */ }
+    updateHighlights();
+  };
 }
 
 /* ---------------- outages ---------------- */
