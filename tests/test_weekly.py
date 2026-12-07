@@ -77,3 +77,8 @@ def test_notes_get_the_user_profile():
 
     asyncio.run(_service(answer).weekly_notes(["новость"], "Город и район: Днепр"))
     assert "Город и район: Днепр" in seen[0] and seen[0].endswith("новость")
+
+
+def test_day_runs_join_consecutive_days():
+    days = [date(2026, 12, 5), date(2026, 12, 1), date(2026, 12, 2), date(2026, 12, 3)]
+    assert weekly.day_runs(days) == [(date(2026, 12, 1), date(2026, 12, 3)), (date(2026, 12, 5), date(2026, 12, 5))]

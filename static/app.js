@@ -450,7 +450,7 @@ function rangeNews(from, to) {
   return Object.entries(weekly.days).reduce((sum, [day, n]) => sum + (day >= from && day <= to ? n : 0), 0);
 }
 
-async function openDigestView() {
+async function loadArchiveDays() {
   try {
     const d = await api("GET", "/api/archive/days");
     weekly.days = d.days;
@@ -459,6 +459,10 @@ async function openDigestView() {
     weekly.today ||= isoDay(new Date());
     toast(e.message, "error");
   }
+}
+
+async function openDigestView() {
+  await loadArchiveDays();
   if (!weekly.from) setRange(weekStart(weekly.today), weekly.today, false);
   renderCalendar();
   await loadWeekly();
@@ -537,7 +541,7 @@ function renderCalendar() {
 function updateBuildButton() {
   const btn = $("#btn-digest-build");
   const report = weekly.data?.report && weekly.data.date_from === weekly.from && weekly.data.date_to === weekly.to;
-  btn.disabled = Boolean(weekly.data?.running) || !rangeNews(weekly.from, weekly.to);
+  btn.disabled = Boolean(weekly.data?.running);
   btn.innerHTML = `<i data-lucide="${report ? "rotate-cw" : "sparkles"}"></i><span>${esc(t(report ? "weekly.rebuild" : "weekly.build"))}</span>`;
 }
 
@@ -547,7 +551,12 @@ async function loadWeekly() {
   try {
     const data = await api("GET", `/api/weekly?date_from=${from}&date_to=${to}`);
     if (from !== weekly.from || to !== weekly.to) return;  // another period was chosen meanwhile
+    const loaded = weekly.data?.loading && !data.loading;
     weekly.data = data;
+    if (loaded) {  // the missing days were read from the channels: show them green
+      await loadArchiveDays();
+      renderCalendar();
+    }
   } catch (e) {
     weekly.error = e.message;
   }
@@ -587,7 +596,8 @@ function renderWeekly() {
   if (d?.running) {
     const b = d.building;
     parts.push(`<div class="callout"><i data-lucide="loader-circle" class="spin"></i><div>
-      <b>${esc(t("weekly.building", { from: fmtDay(b.date_from), to: fmtDay(b.date_to), done: d.done, total: d.total }))}</b>
+      <b>${esc(d.loading ? t("weekly.loading_tg", { n: d.missing })
+        : t("weekly.building", { from: fmtDay(b.date_from), to: fmtDay(b.date_to), done: d.done, total: d.total }))}</b>
       <div class="muted">${esc(t("weekly.building_hint"))}</div></div></div>`);
   } else if (error) {
     parts.push(`<div class="weekly-state"><i data-lucide="circle-alert"></i><span>${esc(error)}</span></div>`);

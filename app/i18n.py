@@ -164,8 +164,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         Lang.RU: "Дайджест уже собирается",
     },
     "weekly.no_news": {
-        Lang.EN: "No news loaded for these days — pick days marked green",
-        Lang.RU: "За эти дни новостей нет — выберите дни, отмеченные зелёным",
+        Lang.EN: "The channels have no news for these days",
+        Lang.RU: "В каналах нет новостей за эти дни",
     },
     "weekly.no_events": {
         Lang.EN: "The AI found nothing significant in the news of these days",

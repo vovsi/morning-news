@@ -3,6 +3,8 @@
 The period's news do not fit into one request: they go to the AI in parts (each part gives notes on its
 significant events), then the notes of all parts give the shifts. Runs in the background; the UI polls
 the state. The result is saved to archive.trend_reports.
+
+Days of the period with no news in the archive are read from the channels first and archived for good.
 """
 import asyncio
 import json
@@ -14,9 +16,11 @@ from typing import Any
 from . import archive, db
 from .profile import user_profile
 from .config import settings
-from .db import TrendQuery
+from .db import ChannelState, TrendQuery
+from .digest import day_start, group_posts
 from .i18n import get_lang, t
 from .llm import LLMContextOverflow, LLMError, LLMService, _prompts
+from .telegram import Post, TelegramError, TelegramService
 
 log = logging.getLogger("morning-news.weekly")
 
@@ -45,6 +49,25 @@ def period_bounds(date_from: date, date_to: date, now: datetime | None = None) -
         date_from, date_to = date_to, date_from
     now = now or datetime.now(settings.timezone)
     return _midnight(date_from), min(_midnight(date_to + timedelta(days=1)), now)
+
+
+def missing_days(date_from: date, date_to: date) -> list[date]:
+    """Days of the period (up to today) with no news in the archive."""
+    have = archive.news_days()
+    last = min(date_to, datetime.now(settings.timezone).date())
+    days = [date_from + timedelta(days=n) for n in range((last - date_from).days + 1)]
+    return [day for day in days if not have.get(day.isoformat())]
+
+
+def day_runs(days: list[date]) -> list[tuple[date, date]]:
+    """Consecutive days joined into (first, last) runs: each run is read from the channels at once."""
+    runs: list[tuple[date, date]] = []
+    for day in sorted(days):
+        if runs and day == runs[-1][1] + timedelta(days=1):
+            runs[-1] = (runs[-1][0], day)
+        else:
+            runs.append((day, day))
+    return runs
 
 
 def _entries(since: datetime, until: datetime) -> list[str]:
@@ -126,9 +149,12 @@ def saved_periods(limit: int = 20) -> list[dict[str, Any]]:
 
 
 class WeeklyRunner:
-    def __init__(self, llm: LLMService) -> None:
+    def __init__(self, llm: LLMService, telegram: TelegramService) -> None:
         self.llm = llm
+        self.telegram = telegram
         self.running = False
+        self.loading = False  # reading the channels for days missing in the archive
+        self.missing = 0      # such days in the period being built
         self.done = 0
         self.total = 0
         self.error: str | None = None
@@ -139,29 +165,66 @@ class WeeklyRunner:
     def state(self) -> dict[str, Any]:
         return {
             "running": self.running, "done": self.done, "total": self.total, "error": self.error,
+            "loading": self.loading, "missing": self.missing,
             "building": {"date_from": self.date_from.isoformat(), "date_to": self.date_to.isoformat()}
             if self.date_from and self.date_to else None,
         }
 
-    def start(self, date_from: date, date_to: date) -> None:
+    async def start(self, date_from: date, date_to: date) -> None:
         if self.running:
             raise WeeklyError(t("weekly.running"))
         if date_from > date_to:
             date_from, date_to = date_to, date_from
         if date_from > datetime.now(settings.timezone).date():
             raise WeeklyError(t("weekly.future"))
-        since, until = period_bounds(date_from, date_to)
-        entries = _entries(since, until)
-        if not entries:
-            raise WeeklyError(t("weekly.no_news"))
-        parts = _parts(entries, settings.weekly_part_chars)
-        self.running, self.done, self.total, self.error = True, 0, len(parts) + 1, None
+        missing = missing_days(date_from, date_to)
+        if missing:
+            await self.telegram.authorized_client()  # fail fast: the missing days come from Telegram
+        self.running, self.loading, self.missing = True, bool(missing), len(missing)
+        self.done, self.total, self.error = 0, 0, None
         self.date_from, self.date_to = date_from, date_to
         # The task inherits the request's language (context variable).
-        self._task = asyncio.create_task(self._run(since, until, len(entries), parts))
+        self._task = asyncio.create_task(self._run(date_from, date_to, missing))
 
-    async def _run(self, since: datetime, until: datetime, news_count: int, parts: list[list[str]]) -> None:
+    async def _load(self, days: list[date]) -> None:
+        """Read the enabled channels for the missing days and archive their posts (they stay there for good)."""
+        channels = db.query("SELECT * FROM channels WHERE enabled = ? ORDER BY title", (ChannelState.ENABLED,))
+        if not channels:
+            raise WeeklyError(t("digest.no_channels"))
+        now = datetime.now(settings.timezone)
+        slots = asyncio.Semaphore(settings.tg_concurrency)
+        for first, last in day_runs(days):
+            since, until = day_start(first), min(day_start(last + timedelta(days=1)), now)
+            posts: list[Post] = []
+            failed: list[str] = []
+
+            async def fetch(channel: dict) -> None:
+                async with slots:
+                    try:
+                        posts.extend(await self.telegram.fetch_posts(channel, since, until))
+                    except Exception as e:  # noqa: BLE001 — one channel must not stop the others
+                        log.warning("fetch failed for %s: %s", channel["title"], e)
+                        failed.append(f"{channel['title']}: {e}")
+
+            await asyncio.gather(*(fetch(channel) for channel in channels))
+            if len(failed) == len(channels):
+                raise TelegramError("; ".join(failed))
+            posts.sort(key=lambda p: p.posted_at)
+            added = archive.save(await group_posts(posts))
+            log.info("archived %s new of %s posts for %s — %s", added, len(posts), first, last)
+
+    async def _run(self, date_from: date, date_to: date, missing: list[date]) -> None:
         try:
+            if missing:
+                await self._load(missing)
+                self.loading = False
+            since, until = period_bounds(date_from, date_to)
+            entries = _entries(since, until)
+            if not entries:
+                raise WeeklyError(t("weekly.no_news"))
+            parts = _parts(entries, settings.weekly_part_chars)
+            news_count = len(entries)
+            self.total = len(parts) + 1
             slots = asyncio.Semaphore(settings.llm_concurrency)
             # The questionnaire: events and shifts that concern the user are kept even if minor for IT.
             profile = user_profile()
@@ -185,13 +248,13 @@ class WeeklyRunner:
                  json.dumps(report, ensure_ascii=False), await self.llm.current_model(),
                  int(datetime.now().timestamp())),
             )
-        except (LLMError, WeeklyError) as e:
+        except (LLMError, WeeklyError, TelegramError) as e:
             self.error = str(e)
         except Exception as e:  # noqa: BLE001 — the UI must learn that the run is over
             log.exception("digest of a period failed")
             self.error = repr(e)
         finally:
-            self.running = False
+            self.running = self.loading = False
 
     async def _shifts(self, notes: list[str], slots: asyncio.Semaphore, profile: str | None) -> dict:
         """The shifts from all notes; notes too long for one request are condensed in parts first."""

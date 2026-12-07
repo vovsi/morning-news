@@ -8,7 +8,7 @@ import shutil
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, time as dtime, timedelta, timezone
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 from . import archive, db
 from .profile import user_profile
@@ -118,6 +118,27 @@ def default_since() -> datetime:
 def day_start(day: date) -> datetime:
     """Start of the day in the configured timezone, as UTC."""
     return datetime.combine(day, dtime.min, settings.timezone).astimezone(timezone.utc)
+
+
+async def group_posts(
+    posts: list[Post], confirm: Callable[[int, int], Awaitable[bool]] | None = None,
+) -> list[tuple[Post, list[Post]]]:
+    """Posts (in posting order) grouped as (kept post, its copies from other channels).
+
+    Sure copies are found by text overlap; `confirm(kept, candidate)` decides borderline ones.
+    """
+    by_channel: dict[int, list[str]] = {}
+    for post in posts:
+        by_channel.setdefault(post.channel["id"], []).append(post.text_plain)
+    ignore = {channel_id: dedup.boilerplate(texts) for channel_id, texts in by_channel.items()}
+    prints = [
+        dedup.fingerprint(
+            post.text_plain, str(post.channel["id"]), post.origin, post.posted_at, ignore[post.channel["id"]],
+        )
+        for post in posts
+    ]
+    groups = await dedup.group_duplicates(prints, confirm)
+    return [(posts[kept], [posts[i] for i in copies]) for kept, copies in groups.items()]
 
 
 class DigestRunner:
@@ -362,16 +383,6 @@ class DigestRunner:
         Sure copies are found by text overlap; borderline ones (rewritten, translated) are
         confirmed by the LLM. If the LLM fails, borderline posts are simply kept.
         """
-        by_channel: dict[int, list[str]] = {}
-        for post in posts:
-            by_channel.setdefault(post.channel["id"], []).append(post.text_plain)
-        ignore = {channel_id: dedup.boilerplate(texts) for channel_id, texts in by_channel.items()}
-        prints = [
-            dedup.fingerprint(
-                post.text_plain, str(post.channel["id"]), post.origin, post.posted_at, ignore[post.channel["id"]],
-            )
-            for post in posts
-        ]
         async def confirm(kept: int, candidate: int) -> bool:
             if not self._llm_ok:
                 return False
@@ -385,11 +396,11 @@ class DigestRunner:
                 self._llm_ok = False
                 return False
 
-        groups = await dedup.group_duplicates(prints, confirm)
-        self.state.duplicates = sum(len(copies) for copies in groups.values())
+        groups = await group_posts(posts, confirm)
+        self.state.duplicates = sum(len(copies) for _, copies in groups)
         if self.state.duplicates:
             log.info("removed %s duplicates of %s posts", self.state.duplicates, len(posts))
-        return [(posts[kept], [posts[i] for i in copies]) for kept, copies in groups.items()]
+        return groups
 
     async def _evaluate(
         self, text: str, channel_title: str, rules: list[dict], profile: str | None,

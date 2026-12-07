@@ -30,7 +30,7 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 telegram = TelegramService()
 llm = LLMService()
 runner = DigestRunner(telegram, llm)
-weekly_runner = weekly.WeeklyRunner(llm)
+weekly_runner = weekly.WeeklyRunner(llm, telegram)
 
 
 @asynccontextmanager
@@ -860,8 +860,11 @@ async def weekly_get(date_from: date | None = None, date_to: date | None = None)
 
 @app.post("/api/weekly", summary="Build the digest of a period: the main shifts and their impact on IT")
 async def weekly_build(body: WeeklyIn):
-    """Runs in the background: the state and the result come from GET /api/weekly."""
-    weekly_runner.start(body.date_from, body.date_to)
+    """Runs in the background: the state and the result come from GET /api/weekly.
+
+    Days with no news in the archive are read from the channels first and archived for good.
+    """
+    await weekly_runner.start(body.date_from, body.date_to)
     return _weekly_payload(body.date_from, body.date_to)
 
 
