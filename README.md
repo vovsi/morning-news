@@ -146,6 +146,7 @@ docker run --rm -v "$PWD":/src -w /src morning-news:latest sh -c "pip install -q
 - the site listens on `127.0.0.1` only, so it isn't reachable from outside;
 - the last `KEEP_DIGESTS` digests are kept;
 - `TG_CONCURRENCY`: how many channels are read and media files downloaded at once (default 4).
+- `TG_TIMEOUT`: seconds one Telegram request may go unanswered before it fails (default 90).
 
 ## LM Studio
 

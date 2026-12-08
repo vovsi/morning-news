@@ -249,6 +249,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         Lang.EN: "This is not a channel or a group",
         Lang.RU: "Это не канал и не группа",
     },
+    "tg.timeout": {
+        Lang.EN: "Telegram didn't answer in time (channel “{title}”), try again",
+        Lang.RU: "Telegram не ответил вовремя (канал «{title}»), попробуйте ещё раз",
+    },
     "tg.ref_required": {
         Lang.EN: "Enter a @username or a channel link",
         Lang.RU: "Укажите @username или ссылку на канал",

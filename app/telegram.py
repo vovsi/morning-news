@@ -271,10 +271,23 @@ class TelegramService:
 
     async def fetch_posts(self, channel: dict[str, Any], since: datetime, until: datetime) -> list[Post]:
         client = await self.authorized_client()
-        entity = await self._input_entity(client, channel)
+        timeout_error = TelegramError(t("tg.timeout", title=channel.get("title") or channel["tg_id"]))
+        try:
+            entity = await asyncio.wait_for(self._input_entity(client, channel), settings.tg_timeout)
+        except TimeoutError:
+            raise timeout_error from None
 
         groups: dict[str, list[Message]] = {}
-        async for msg in client.iter_messages(entity, limit=settings.max_posts_per_channel or None):
+        messages = client.iter_messages(entity, limit=settings.max_posts_per_channel or None)
+        while True:
+            # Each batch of messages is one request: it gets its own time limit, the whole reading doesn't.
+            try:
+                msg = await asyncio.wait_for(anext(messages), settings.tg_timeout)
+            except StopAsyncIteration:
+                break
+            except TimeoutError:
+                log.warning("Telegram request timed out: channel %s", channel["tg_id"])
+                raise timeout_error from None
             if msg.date < since:
                 break
             if msg.date > until or msg.action is not None:

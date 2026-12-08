@@ -35,6 +35,8 @@ class Settings:
 
     # Parallel Telegram requests: channels read at once, media files downloaded at once.
     tg_concurrency: int = max(1, _int("TG_CONCURRENCY", 4))
+    # One Telegram request with no answer for this long fails: a request lost on a broken connection never ends.
+    tg_timeout: float = float(max(10, _int("TG_TIMEOUT", 90)))
 
     timezone: ZoneInfo = field(default_factory=lambda: ZoneInfo(_env("TZ", "UTC") or "UTC"))
     data_dir: Path = Path(_env("DATA_DIR", "/app/data"))
