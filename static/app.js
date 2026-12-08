@@ -1922,7 +1922,7 @@ function outageSchedule(part, off, utility) {
       if (e <= d0 || s >= d1 || e <= s) continue;
       const prev = segs[segs.length - 1];
       if (prev && s <= prev.e) { if (e > prev.e) prev.e = e; prev.open ||= !x.e; prev.tips.push(tipOf(x)); }
-      else segs.push({ s, e, open: !x.e, tips: [tipOf(x)] });
+      else segs.push({ s, e, from: x.s, open: !x.e, tips: [tipOf(x)] });
     }
     // Power back for a few minutes between two outages is noise: one outage.
     for (let i = segs.length - 1; i > 0; i--) {
@@ -1951,7 +1951,7 @@ function outageSchedule(part, off, utility) {
       const state = g.s <= now ? "now" : "future";
       const tip = g.on ? "" : [...new Set(g.tips.filter(Boolean))].join("\n");
       return `<li class="${g.on ? "is-on" : "is-off"} when-${state}"${tip ? ` data-tip="${esc(tip)}"` : ""}>
-        <span class="outage-range">${esc(hhmm(g.s))} — ${esc(g.open && !g.on ? "?" : hhmm(g.e, true))}</span>
+        <span class="outage-range">${esc(g.from < d0 ? fmtWhen(g.from.toISOString()) : hhmm(g.s))} — ${esc(g.open && !g.on ? "?" : hhmm(g.e, true))}</span>
         <span class="outage-tags">${esc(t(`outage.${utility}_${g.on ? "on" : "off"}`).toLowerCase())}${state === "now" ? ` · ${esc(t("outage.seg_now"))}` : ""}</span>
       </li>`;
     }).join("");

@@ -95,7 +95,9 @@ LOCAL_FORMAT = "%Y-%m-%d %H:%M"
 # "Whoever has no power since 06:00+-": how far its start may be from the group's schedule outage.
 UNADDRESSED_TOLERANCE = timedelta(minutes=30)
 # An outage with no known end counts as going on for this long after it started or was last confirmed.
-OPEN_OUTAGE_MAX = timedelta(hours=12)
+# Power comes back by the schedule even when no post says so; water is off while a post says it is
+# (None: until a later post says it is back or the post falls out of the lookback).
+OPEN_OUTAGE_MAX: dict[str, timedelta | None] = {Utility.POWER: timedelta(hours=12), Utility.WATER: None}
 # A line found in this many posts of one channel is its footer (bot links, "subscribe"): dropped.
 FOOTER_MIN_POSTS = 3
 # Most specific first: the state shows the most specific reason of the outage.
@@ -175,17 +177,17 @@ def parse_intervals(raw: list | None) -> list[Interval]:
     return sorted(same.values(), key=lambda i: (i.start, i.end or i.start))
 
 
-def _going_on(interval: Interval, now: datetime) -> bool:
+def _going_on(interval: Interval, now: datetime, open_max: timedelta | None) -> bool:
     if interval.start > now:
         return False
     if interval.end is None:
-        return now - max(interval.start, interval.confirmed or interval.start) <= OPEN_OUTAGE_MAX
+        return open_max is None or now - max(interval.start, interval.confirmed or interval.start) <= open_max
     return now < interval.end
 
 
-def current_state(intervals: list[Interval], now: datetime) -> dict:
+def current_state(intervals: list[Interval], now: datetime, utility: str = Utility.POWER) -> dict:
     """Off now (since when, until when, why) or on (and the next outage)."""
-    current = [i for i in intervals if _going_on(i, now)]
+    current = [i for i in intervals if _going_on(i, now, OPEN_OUTAGE_MAX[utility])]
     if current:
         # Back-to-back outages (schedule, then emergency) are one outage for the user.
         end: datetime | None = max(i.end for i in current) if all(i.end for i in current) else None
@@ -213,13 +215,13 @@ def current_state(intervals: list[Interval], now: datetime) -> dict:
     }
 
 
-def _when(interval: Interval, now: datetime) -> str:
-    if _going_on(interval, now):
+def _when(interval: Interval, now: datetime, utility: str) -> str:
+    if _going_on(interval, now, OPEN_OUTAGE_MAX[utility]):
         return IntervalWhen.NOW
     return IntervalWhen.FUTURE if interval.start > now else IntervalWhen.PAST
 
 
-def utility_view(part: dict | None, now: datetime) -> dict:
+def utility_view(part: dict | None, now: datetime, utility: str = Utility.POWER) -> dict:
     """Dashboard card of one utility from the stored analysis."""
     if not part or not part.get("configured"):
         return {"configured": False, "state": OutageState.UNKNOWN}
@@ -236,12 +238,12 @@ def utility_view(part: dict | None, now: datetime) -> dict:
             "kind": i.kind,
             "note": i.note,
             "post": i.post,
-            "when": _when(i, now),
+            "when": _when(i, now, utility),
         }
         for i in intervals
         if i.end is None or i.end > today  # yesterday's schedule says nothing about now
     ]
-    return {**view, **current_state(intervals, now)}
+    return {**view, **current_state(intervals, now, utility)}
 
 
 def report_view(now: datetime | None = None) -> dict:
@@ -252,7 +254,7 @@ def report_view(now: datetime | None = None) -> dict:
         "analyzed_at": report.get("analyzed_at"),
         "lookback_hours": report.get("lookback_hours"),
         "running": _lock.locked(),
-        **{utility: utility_view(report.get(utility), now) for utility in Utility.ALL},
+        **{utility: utility_view(report.get(utility), now, utility) for utility in Utility.ALL},
     }
 
 

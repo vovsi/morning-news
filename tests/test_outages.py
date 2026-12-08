@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta
 
 from app.config import settings
+from app.db import Utility
 from app.outages import (
     OPEN_OUTAGE_MAX, IntervalWhen, OutageState, current_state, group_notices, group_number, merge_schedule, parse_intervals,
     parse_local, parse_schedules, provider_of, resolve_unaddressed, schedule_ranges, strip_footers, utility_view,
@@ -92,14 +93,20 @@ def test_open_outage_has_unknown_end_and_expires():
     state = current_state(intervals, at(8))
     assert state["state"] == OutageState.OFF
     assert state["expected_on"] is None
-    assert current_state(intervals, at(6) + OPEN_OUTAGE_MAX + timedelta(minutes=1))["state"] == OutageState.ON
+    assert current_state(intervals, at(6) + OPEN_OUTAGE_MAX[Utility.POWER] + timedelta(minutes=1))["state"] == OutageState.ON
 
 
 def test_open_outage_goes_on_while_posts_confirm_it():
     confirmed = {**outage("2026-12-04 06:00", scope="city", kind="emergency"), "confirmed": "2026-12-04 16:00"}
     intervals = parse_intervals([confirmed])
-    assert current_state(intervals, at(6) + OPEN_OUTAGE_MAX + timedelta(hours=1))["state"] == OutageState.OFF
-    assert current_state(intervals, at(16) + OPEN_OUTAGE_MAX + timedelta(minutes=1))["state"] == OutageState.ON
+    assert current_state(intervals, at(6) + OPEN_OUTAGE_MAX[Utility.POWER] + timedelta(hours=1))["state"] == OutageState.OFF
+    assert current_state(intervals, at(16) + OPEN_OUTAGE_MAX[Utility.POWER] + timedelta(minutes=1))["state"] == OutageState.ON
+
+
+def test_water_outage_with_no_end_goes_on_until_a_post_says_it_is_back():
+    intervals = parse_intervals([outage("2026-12-04 06:00", scope="city", kind="emergency")])
+    assert current_state(intervals, at(6, day=5), Utility.WATER)["state"] == OutageState.OFF
+    assert current_state(intervals, at(6, day=5))["state"] == OutageState.ON
 
 
 def test_open_outage_told_twice_keeps_the_newest_confirmation():
