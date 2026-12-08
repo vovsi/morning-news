@@ -1892,7 +1892,8 @@ function outageSchedule(part, off, utility) {
   const now = new Date();
   const day0 = new Date(now); day0.setHours(0, 0, 0, 0);
   const plusDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
-  let offs = part.outages.filter(o => o.start).map(o => ({
+  // An outage with no known end that is no longer going on has no place on the scale: where it ended is unknown.
+  let offs = part.outages.filter(o => o.start && (o.end || o.when !== "past")).map(o => ({
     s: new Date(o.start), e: o.end ? new Date(o.end) : null, o,
   }));
   // Off right now with no outage behind it: still part of the day.
@@ -1901,8 +1902,8 @@ function outageSchedule(part, off, utility) {
   }
   offs = offs.filter(x => !x.e || x.e > day0).sort((x, y) => x.s - y.s);
   if (!offs.length) return "";
-  // An outage with no known end doesn't spill into the following days.
-  const last = offs.reduce((m, x) => Math.max(m, +(x.e || x.s) + 1), 0);
+  // An outage with no known end doesn't spill into the following days, but one that began earlier still covers today.
+  const last = offs.reduce((m, x) => Math.max(m, +(x.e || new Date(Math.max(x.s, now))) + 1), 0);
   const days = [];
   for (let d = day0; +d < last && days.length < 7; d = plusDays(d, 1)) days.push(d);
 

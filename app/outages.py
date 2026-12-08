@@ -499,12 +499,9 @@ async def _analyze_utility(telegram: TelegramService, llm: LLMService, utility: 
         noticed = {o["link"] for o in notices}
         outages = [o for o in outages if by_number.get(o.get("post"), {}).get("link") not in noticed] + notices
     outages = resolve_unaddressed(outages)
-    # An outage with no end goes on while posts confirm it: its own post or the newest post the answer rests on
-    # (the AI often points at the post that first told about it) says when it was last confirmed.
-    newest_source = max((by_number[n]["time"] for n in answer.get("source_posts") or [] if n in by_number), default="")
+    # An outage with no end goes on while posts confirm it: the time of its post says when it was last confirmed.
     outages = [
-        {**o, "confirmed": max(by_number.get(o.get("post"), {}).get("time", ""), newest_source)}
-        if not o.get("end") and (o.get("post") in by_number or newest_source) else o
+        {**o, "confirmed": by_number[o["post"]]["time"]} if not o.get("end") and o.get("post") in by_number else o
         for o in outages
     ]
     by_link = {post["link"]: post for post in posts}
