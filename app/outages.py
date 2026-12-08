@@ -9,7 +9,7 @@ import json
 import logging
 import re
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from . import db
@@ -94,7 +94,7 @@ TIME_RE = re.compile(r"(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})")
 LOCAL_FORMAT = "%Y-%m-%d %H:%M"
 # "Whoever has no power since 06:00+-": how far its start may be from the group's schedule outage.
 UNADDRESSED_TOLERANCE = timedelta(minutes=30)
-# An outage with no known end counts as going on for this long after it started.
+# An outage with no known end counts as going on for this long after it started or was last confirmed.
 OPEN_OUTAGE_MAX = timedelta(hours=12)
 # A line found in this many posts of one channel is its footer (bot links, "subscribe"): dropped.
 FOOTER_MIN_POSTS = 3
@@ -112,6 +112,7 @@ class Interval:
     kind: str
     note: str
     post: int | None
+    confirmed: datetime | None = None  # time of the newest post that says the outage with no end still goes on
 
 
 def parse_local(value: str | None) -> datetime | None:
@@ -150,6 +151,7 @@ def parse_intervals(raw: list | None) -> list[Interval]:
             kind=row.get("kind") if row.get("kind") in OUTAGE_KINDS else OUTAGE_KINDS[0],
             note=str(row.get("note") or "").strip(),
             post=post if isinstance(post, int) else None,
+            confirmed=parse_local(row.get("confirmed")),
         ))
     # The same outage told by several posts comes once. Outages with no known end are the same
     # ongoing outage confirmed again: the newest confirmation is kept.
@@ -158,6 +160,12 @@ def parse_intervals(raw: list | None) -> list[Interval]:
     for i in result:
         if i.end is None and ((i.scope, i.kind) not in ongoing or ongoing[(i.scope, i.kind)].start < i.start):
             ongoing[(i.scope, i.kind)] = i
+    ongoing = {
+        key: replace(kept, confirmed=max(
+            (i.confirmed or i.start for i in result if i.end is None and (i.scope, i.kind) == key), default=None,
+        ))
+        for key, kept in ongoing.items()
+    }
     # One outage told for the house by one post and for the group by another comes once, as the most specific.
     same: dict[tuple, Interval] = {}
     for i in [*unique.values(), *ongoing.values()]:
@@ -171,7 +179,7 @@ def _going_on(interval: Interval, now: datetime) -> bool:
     if interval.start > now:
         return False
     if interval.end is None:
-        return now - interval.start <= OPEN_OUTAGE_MAX
+        return now - max(interval.start, interval.confirmed or interval.start) <= OPEN_OUTAGE_MAX
     return now < interval.end
 
 
@@ -491,6 +499,14 @@ async def _analyze_utility(telegram: TelegramService, llm: LLMService, utility: 
         noticed = {o["link"] for o in notices}
         outages = [o for o in outages if by_number.get(o.get("post"), {}).get("link") not in noticed] + notices
     outages = resolve_unaddressed(outages)
+    # An outage with no end goes on while posts confirm it: its own post or the newest post the answer rests on
+    # (the AI often points at the post that first told about it) says when it was last confirmed.
+    newest_source = max((by_number[n]["time"] for n in answer.get("source_posts") or [] if n in by_number), default="")
+    outages = [
+        {**o, "confirmed": max(by_number.get(o.get("post"), {}).get("time", ""), newest_source)}
+        if not o.get("end") and (o.get("post") in by_number or newest_source) else o
+        for o in outages
+    ]
     by_link = {post["link"]: post for post in posts}
     links = [by_number[n]["link"] for n in answer.get("source_posts") or [] if n in by_number]
     links += [by_number[o["post"]]["link"] for o in outages if o.get("post") in by_number]

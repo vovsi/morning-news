@@ -95,6 +95,22 @@ def test_open_outage_has_unknown_end_and_expires():
     assert current_state(intervals, at(6) + OPEN_OUTAGE_MAX + timedelta(minutes=1))["state"] == OutageState.ON
 
 
+def test_open_outage_goes_on_while_posts_confirm_it():
+    confirmed = {**outage("2026-12-04 06:00", scope="city", kind="emergency"), "confirmed": "2026-12-04 16:00"}
+    intervals = parse_intervals([confirmed])
+    assert current_state(intervals, at(6) + OPEN_OUTAGE_MAX + timedelta(hours=1))["state"] == OutageState.OFF
+    assert current_state(intervals, at(16) + OPEN_OUTAGE_MAX + timedelta(minutes=1))["state"] == OutageState.ON
+
+
+def test_open_outage_told_twice_keeps_the_newest_confirmation():
+    intervals = parse_intervals([
+        {**outage("2026-12-04 06:00", scope="city", kind="emergency"), "confirmed": "2026-12-04 16:00"},
+        outage("2026-12-04 07:00", scope="city", kind="emergency", post=2),
+    ])
+    [interval] = intervals
+    assert interval.confirmed == at(16)
+
+
 def test_view_marks_intervals_and_unknown_without_posts():
     part = {"configured": True, "posts": 3, "outages": [
         outage("2026-12-04 06:00", "2026-12-04 10:30"),
