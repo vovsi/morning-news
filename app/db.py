@@ -296,6 +296,9 @@ def _migrate() -> None:
     _add_column("digest_items", "seen_at", "TEXT")
     # Short LLM summary of the post ("Briefly" button), cached once generated.
     _add_column("digest_items", "summary", "TEXT")
+    # LLM translation of the post ("Translate" button) and the UI language it was made in, cached.
+    _add_column("digest_items", "translation", "TEXT")
+    _add_column("digest_items", "translation_lang", "TEXT")
     # Duplicates combined into one news: LLM-written text from all copies and the original posts.
     _add_column("digest_items", "merged_text", "TEXT")
     _add_column("digest_items", "sources", "TEXT")

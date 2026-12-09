@@ -563,6 +563,23 @@ async def items_summary(item_id: int):
     return {"item_id": item_id, "summary": summary}
 
 
+@app.post("/api/items/{item_id}/translate", summary="LLM translation of a news item into the UI language (cached)")
+async def items_translate(item_id: int):
+    item = _get_item(item_id)
+    lang = get_lang()
+    if item["translation"] and item["translation_lang"] == lang:
+        return {"item_id": item_id, "translation": item["translation"]}
+    text = item_text(item)
+    if not text:
+        raise HTTPException(400, t("api.item_no_text"))
+    translation = await llm.translate_post(text)
+    db.execute(
+        "UPDATE digest_items SET translation = ?, translation_lang = ? WHERE id = ?",
+        (translation, lang, item_id),
+    )
+    return {"item_id": item_id, "translation": translation}
+
+
 @app.post("/api/filters/from_item", summary="Save a rule created from a news item and hide that item")
 async def filters_from_item(body: RuleFromItemIn):
     _check_kind(body.kind)

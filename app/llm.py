@@ -117,6 +117,12 @@ PROMPTS: dict[str, dict] = {
             "Без рекламы, ссылок, эмодзи и призывов подписаться. "
             "Ответь только текстом пересказа."
         ),
+        "translate": (
+            "Ты переводишь новость из Telegram-канала на русский язык. Переведи весь текст точно и полностью, "
+            "ничего не сокращай, не пересказывай и не добавляй от себя. Сохраняй абзацы и переносы строк, "
+            "имена, цифры, даты и ссылки. Если часть текста уже на русском, оставь её как есть. "
+            "Ответь только текстом перевода."
+        ),
         "combine": (
             "Ты объединяешь несколько постов из разных Telegram-каналов об одном и том же событии в одну новость. "
             "Собери факты из всех постов: если в одном посте есть подробности, цифры, имена, место, время, "
@@ -455,6 +461,12 @@ PROMPTS: dict[str, dict] = {
             "“paid”, “claimed” must not become “proven”, rumors stay rumors. Don't link events by cause or order "
             "(“after that”, “because of”) unless the text does. No ads, links, emojis or calls to subscribe. "
             "Reply with the summary text only."
+        ),
+        "translate": (
+            "You translate a post from a Telegram channel into English. Translate the whole text accurately and "
+            "completely: don't shorten, retell or add anything. Keep paragraphs and line breaks, names, numbers, "
+            "dates and links. Leave parts already in English as they are. "
+            "Reply with the translation only."
         ),
         "combine": (
             "You combine several posts from different Telegram channels about the same event into one news item. "
@@ -1199,6 +1211,18 @@ class LLMService:
         if not summary:
             raise LLMError(t("llm.empty"))
         return summary
+
+    async def translate_post(self, text: str) -> str:
+        """Full translation of a post into the UI language."""
+        translation = await _shrinking(
+            text, settings.llm_max_post_chars,
+            # The bare text: with the "post (channel …)" header the model translates the header too.
+            lambda post: self.chat(_prompts()["translate"], post),
+        )
+        translation = translation.strip().strip(QUOTES).strip()
+        if not translation:
+            raise LLMError(t("llm.empty"))
+        return translation
 
     async def merge_rules(self, rules: list[dict]) -> list[dict]:
         """Groups of overlapping rules with one merged rule for each: [{"rule_ids": [..], "rule": "..", "note": ".."}].

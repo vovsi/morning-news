@@ -853,7 +853,7 @@ function openMedia(e) {
 function renderPost(item) {
   const media = item.media || [];
   const cls = media.length === 1 ? "n1" : media.length === 2 ? "n2" : media.length === 3 ? "n3" : "many";
-  const mediaHtml = media.length ? `<div class="post-media ${cls}">${media.map(m => mediaTile(m, item.link, true)).join("")}${item.text_html ? summaryButton(item, true) : ""}</div>` : "";
+  const mediaHtml = media.length ? `<div class="post-media ${cls}">${media.map(m => mediaTile(m, item.link, true)).join("")}${item.text_html ? `<div class="media-actions">${textButtons(item, true)}</div>` : ""}</div>` : "";
   const channelSub = item.channel_username ? `@${esc(item.channel_username)} · ` : "";
   return `
     <article class="card post${item.hidden ? " is-hidden" : ""}" data-item="${item.id}">
@@ -864,7 +864,7 @@ function renderPost(item) {
           <div class="post-time"><i data-lucide="clock"></i>${channelSub}${fmtDateTime(item.posted_at)}</div>
         </div>
         <div class="post-actions">
-          ${item.text_html && !media.length ? summaryButton(item) : ""}
+          ${item.text_html && !media.length ? textButtons(item) : ""}
           ${item.hidden ? "" : `<button class="btn ghost small dislike-btn" data-dislike="${item.id}" title="${esc(t("post.dislike"))}" aria-haspopup="menu"><i data-lucide="eye-off"></i><span>${esc(t("post.dislike"))}</span></button>`}
           <a class="icon-btn post-link" href="${esc(item.link)}" target="_blank" rel="noopener noreferrer" title="${esc(t("post.open_tg"))}"><i data-lucide="external-link"></i></a>
         </div>
@@ -876,39 +876,64 @@ function renderPost(item) {
     </article>`;
 }
 
-/* ---------------- feed: "Briefly" (LLM summary in place of the text) ---------------- */
+/* ---------------- feed: "Briefly" / "Translate" (LLM text in place of the post's own) ---------------- */
 
-/* onMedia: floats over the bottom-right corner of the post's pictures instead of sitting in the header. */
-function summaryButton(item, onMedia = false) {
-  const label = t(item.showSummary ? "post.full" : "post.summary");
-  return `<button class="btn small summary-btn${onMedia ? " on-media" : " ghost"}" data-summary="${item.id}" title="${esc(label)}"><i data-lucide="${item.showSummary ? "align-left" : "sparkles"}"></i><span>${esc(label)}</span></button>`;
+/* item.textMode: null (the post as is), "summary" or "translation". */
+const TEXT_MODES = {
+  summary: { key: "summary", label: "post.summary", back: "post.full", icon: "sparkles", backIcon: "align-left" },
+  translation: { key: "translation", label: "post.translate", back: "post.original", icon: "languages", backIcon: "undo-2" },
+};
+
+/* onMedia: float over the bottom-right corner of the post's pictures instead of sitting in the header. */
+function textButtons(item, onMedia = false) {
+  return Object.keys(TEXT_MODES).map(mode => textButton(item, mode, onMedia)).join("");
+}
+
+function textButton(item, mode, onMedia) {
+  const m = TEXT_MODES[mode];
+  const active = item.textMode === mode;
+  const label = t(active ? m.back : m.label);
+  return `<button class="btn small text-btn${onMedia ? " on-media" : " ghost"}" data-text-mode="${mode}" data-item-id="${item.id}" title="${esc(label)}"><i data-lucide="${active ? m.backIcon : m.icon}"></i><span>${esc(label)}</span></button>`;
 }
 
 function postText(item) {
-  if (item.showSummary) return `<div class="post-text is-summary">${esc(item.summary)}</div>`;
+  if (item.textMode === "summary") return `<div class="post-text is-summary">${esc(item.summary)}</div>`;
+  if (item.textMode === "translation") return `<div class="post-text is-summary">${esc(item.translation)}</div>`;
   if (item.merged_text) return `<div class="post-text is-merged">${esc(item.merged_text)}</div>`;
   return `<div class="post-text">${sanitize(item.text_html)}</div>`;
 }
 
-async function toggleSummary(button) {
-  const item = findItem(button.dataset.summary);
+/* A translation made in another UI language is made again. */
+function hasModeText(item, mode) {
+  if (mode === "translation") return !!item.translation && item.translation_lang === LANG;
+  return !!item.summary;
+}
+
+async function toggleTextMode(button) {
+  const item = findItem(button.dataset.itemId);
+  const mode = button.dataset.textMode;
   if (!item) return;
-  if (!item.summary) {
+  if (item.textMode !== mode && !hasModeText(item, mode)) {
     await withBusy(button, async () => {
       button.classList.add("loading");
       try {
-        const r = await api("POST", `/api/items/${item.id}/summary`);
-        item.summary = r.summary;
+        if (mode === "summary") {
+          item.summary = (await api("POST", `/api/items/${item.id}/summary`)).summary;
+        } else {
+          item.translation = (await api("POST", `/api/items/${item.id}/translate`)).translation;
+          item.translation_lang = LANG;
+        }
       } finally {
         button.classList.remove("loading");
       }
     });
-    if (!item.summary) return;
+    if (!hasModeText(item, mode)) return;
   }
-  item.showSummary = !item.showSummary;
+  item.textMode = item.textMode === mode ? null : mode;
   const card = button.closest(".post");
   $(".post-text", card).outerHTML = postText(item);
-  button.outerHTML = summaryButton(item, button.classList.contains("on-media"));
+  const onMedia = button.classList.contains("on-media");
+  for (const b of card.querySelectorAll(".text-btn")) b.outerHTML = textButton(item, b.dataset.textMode, onMedia);
   icons();
 }
 
@@ -2303,9 +2328,9 @@ function bind() {
   $("#review-modal").onclick = e => { if (e.target.id === "review-modal" || e.target.closest("[data-close]")) closeRuleReview(); };
 
   $("#feed").onclick = e => {
-    const action = e.target.closest("[data-summary], [data-sources], [data-dislike], [data-restore], [data-rule-off], [data-rule-edit]");
+    const action = e.target.closest("[data-text-mode], [data-sources], [data-dislike], [data-restore], [data-rule-off], [data-rule-edit]");
     if (action) {
-      if (action.dataset.summary) toggleSummary(action);
+      if (action.dataset.textMode) toggleTextMode(action);
       else if (action.dataset.sources) openSources(action);
       else if (action.dataset.dislike) openDislikeMenu(action);
       else if (action.dataset.restore) restoreItem(action);

@@ -205,6 +205,8 @@ const I18N = {
 
     "post.summary": "Briefly",
     "post.full": "Full text",
+    "post.translate": "Translate",
+    "post.original": "Original",
     "post.dislike": "Don't show similar",
     "post.open_tg": "Open in Telegram",
     "post.play": "Play video",
@@ -601,6 +603,8 @@ const I18N = {
 
     "post.summary": "Кратко",
     "post.full": "Полностью",
+    "post.translate": "Перевести",
+    "post.original": "Оригинал",
     "post.dislike": "Не показывать похожее",
     "post.open_tg": "Открыть в Telegram",
     "post.play": "Смотреть видео",
