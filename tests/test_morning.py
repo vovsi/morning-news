@@ -1,8 +1,10 @@
 """Morning run: when it starts, steps one after another, a failed step doesn't stop the others, the progress file."""
 import asyncio
 import json
+from dataclasses import replace
 from datetime import datetime
 
+import httpx
 import pytest
 
 from app import db, morning
@@ -152,3 +154,42 @@ def test_speed_and_eta_within_a_phase(monkeypatch):
     step.update("filtering", 100, 40, 0.4)
     assert step.speed_per_min == 30
     assert step.eta_sec == 120
+
+
+def test_webhook_is_called_when_the_run_starts(monkeypatch):
+    calls: list = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.method, str(request.url), json.loads(request.content)))
+        return httpx.Response(200, json={"ok": True})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(morning.httpx, "AsyncClient", lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
+    monkeypatch.setattr(morning, "settings", replace(settings, progress_webhook_url="http://uvula/morning-news/started"))
+    r = runner()
+
+    async def run():
+        assert (await r.start())[0] == StartResult.STARTED
+        await r._webhook
+        await r._task
+
+    asyncio.run(run())
+    assert calls == [("POST", "http://uvula/morning-news/started", {"event": "started", "started_at": MORNING.isoformat()})]
+
+
+def test_a_failing_webhook_does_not_stop_the_run(monkeypatch):
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(morning.httpx, "AsyncClient", lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
+    monkeypatch.setattr(morning, "settings", replace(settings, progress_webhook_url="http://uvula/morning-news/started"))
+    r = runner()
+
+    async def run():
+        await r.start()
+        await r._webhook
+        await r._task
+
+    asyncio.run(run())
+    assert r.progress.status == RunStatus.DONE

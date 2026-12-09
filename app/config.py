@@ -88,6 +88,8 @@ class Settings:
 
     # Morning run (Mac agent, see mac/): not before this local time, once a day.
     morning_from: time = _time("MORNING_FROM", "07:00")
+    # Called with POST when a morning run starts, so an app (e.g. Uvula) starts reading the progress file. Empty = off.
+    progress_webhook_url: str = _env("PROGRESS_WEBHOOK_URL")
 
     @property
     def media_dir(self) -> Path:

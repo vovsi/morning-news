@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, time as dtime
 from typing import Any
 
+import httpx
+
 from . import db, outages
 from .config import settings
 from .chats import Phase as ChatsPhase
@@ -28,6 +30,8 @@ log = logging.getLogger("morning-news.morning")
 POLL_SECONDS = 1.0
 # Share of a step taken by reading Telegram; the rest is the AI work.
 READ_SHARE = 0.1
+# The progress webhook must never hold up the run.
+WEBHOOK_TIMEOUT = 3.0
 
 
 class Step:
@@ -176,6 +180,19 @@ class MorningProgress:
         }
 
 
+async def notify_started() -> None:
+    """POST to PROGRESS_WEBHOOK_URL: a run has started, read the progress file. A failure is only logged."""
+    url = settings.progress_webhook_url
+    if not url:
+        return
+    try:
+        async with httpx.AsyncClient(timeout=WEBHOOK_TIMEOUT) as client:
+            r = await client.post(url, json={"event": "started", "started_at": _iso(local_now())})
+            r.raise_for_status()
+    except httpx.HTTPError as e:
+        log.warning("progress webhook %s failed: %s", url, e)
+
+
 def progress_path():
     return settings.data_dir / "morning_progress.json"
 
@@ -200,6 +217,7 @@ class MorningRunner:
         self.progress = MorningProgress()
         self.agent_seen_at: datetime | None = None  # the Mac agent asked to run
         self._task: asyncio.Task | None = None
+        self._webhook: asyncio.Task | None = None  # kept so it is not garbage-collected mid-call
 
     @property
     def running(self) -> bool:
@@ -241,6 +259,7 @@ class MorningRunner:
         write_progress(self.progress.snapshot())
         # The task inherits the request's language (context variable): the AI answers in it.
         self._task = asyncio.create_task(self._run())
+        self._webhook = asyncio.create_task(notify_started())
         return StartResult.STARTED, None
 
     async def cancel(self) -> None:
