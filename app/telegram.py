@@ -441,20 +441,23 @@ class TelegramService:
         client = await self.authorized_client()
         target_dir.mkdir(parents=True, exist_ok=True)
 
-        async def one(msg: Message) -> tuple[str | None, str]:
+        async def one(msg: Message) -> dict[str, str] | None:
             async with self._download_slots:
                 try:
-                    return await self._download_one(client, msg, target_dir)
+                    saved, kind = await self._download_one(client, msg, target_dir)
                 except Exception as e:
                     log.warning("media download failed for %s/%s: %s", post.channel["title"], msg.id, e)
-                    return None, ""
+                    return None
+            if not saved:
+                return None
+            item = {"url": f"{url_prefix}/{Path(saved).name}", "kind": kind}
+            if kind == "video":
+                # Only the thumbnail is kept: the video itself plays in Telegram.
+                item["link"] = post_link(post.channel, msg.id)
+            return item
 
         downloaded = await asyncio.gather(*(one(msg) for msg in post.messages))
-        return [
-            {"url": f"{url_prefix}/{Path(saved).name}", "kind": kind}
-            for saved, kind in downloaded
-            if saved
-        ]
+        return [item for item in downloaded if item]
 
     @staticmethod
     async def _download_one(client: TelegramClient, msg: Message, target_dir: Path) -> tuple[str | None, str]:

@@ -246,6 +246,13 @@ textarea { resize: vertical; }
   padding: 4px 10px; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; font-size: 12px;
 }
 .media-badge svg.lucide { width: 14px; height: 14px; }
+a.m.is-video { display: block; position: relative; cursor: pointer; }
+.play-overlay {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: flex; align-items: center; justify-content: center;
+  width: 56px; height: 56px; border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; pointer-events: none; transition: background .15s;
+}
+.play-overlay svg.lucide { width: 26px; height: 26px; margin-left: 3px; fill: currentColor; }
+.m.is-video:hover .play-overlay { background: rgba(0,0,0,.75); }
 .post-text { padding: 14px 18px 18px; white-space: pre-wrap; word-wrap: break-word; }
 .also-in { display: flex; align-items: flex-start; gap: 6px; margin: -6px 18px 14px; font-size: 13px; color: var(--muted); }
 .also-in svg.lucide { width: 14px; height: 14px; margin-top: 3px; }

@@ -686,7 +686,7 @@ function openNews(id) {
           ${item.link ? `<a class="icon-btn post-link" href="${esc(item.link)}" target="_blank" rel="noopener noreferrer" title="${esc(t("post.open_tg"))}"><i data-lucide="external-link"></i></a>` : ""}
         </div>
       </div>
-      ${media.length ? `<div class="source-media">${media.map(m => `<div class="m" data-full="${esc(m.url)}"><img src="${esc(m.url)}" alt="" loading="lazy"></div>`).join("")}</div>` : ""}
+      ${media.length ? `<div class="source-media">${media.map(m => mediaTile(m, item.link)).join("")}</div>` : ""}
       ${item.merged_text ? `<div class="post-text is-merged">${esc(item.merged_text)}</div>` : `<div class="post-text">${sanitize(item.text_html)}</div>`}
       ${item.sources?.length > 1 ? alsoIn(item.sources.map(src => ({ channel: src.channel, link: src.link }))) : alsoIn(item.also_in)}
     </article>`;
@@ -811,14 +811,23 @@ function hideReason(item) {
     </div>${review}`;
 }
 
+/* A picture opens in the lightbox; a video (only its thumbnail is kept) opens its message in Telegram to play. */
+function mediaTile(m, postLink, withBadge = false) {
+  const badge = withBadge && KINDS_WITH_BADGE.has(m.kind)
+    ? `<span class="media-badge"><i data-lucide="${m.kind === "video" ? "play" : m.kind === "preview" ? "link" : "file"}"></i>${esc(t(`kind.${m.kind}`))}</span>`
+    : "";
+  const img = `<img src="${esc(m.url)}" alt="" loading="lazy">`;
+  const link = m.kind === "video" ? m.link || postLink : "";
+  if (link) {
+    return `<a class="m is-video" href="${esc(link)}" target="_blank" rel="noopener noreferrer" title="${esc(t("post.play_tg"))}">${img}<span class="play-overlay"><i data-lucide="play"></i></span>${badge}</a>`;
+  }
+  return `<div class="m" data-full="${esc(m.url)}">${img}${badge}</div>`;
+}
+
 function renderPost(item) {
   const media = item.media || [];
   const cls = media.length === 1 ? "n1" : media.length === 2 ? "n2" : media.length === 3 ? "n3" : "many";
-  const mediaHtml = media.length ? `<div class="post-media ${cls}">${media.map(m => `
-      <div class="m" data-full="${esc(m.url)}">
-        <img src="${esc(m.url)}" alt="" loading="lazy">
-        ${KINDS_WITH_BADGE.has(m.kind) ? `<span class="media-badge"><i data-lucide="${m.kind === "video" ? "play" : m.kind === "preview" ? "link" : "file"}"></i>${esc(t(`kind.${m.kind}`))}</span>` : ""}
-      </div>`).join("")}${item.text_html ? summaryButton(item, true) : ""}</div>` : "";
+  const mediaHtml = media.length ? `<div class="post-media ${cls}">${media.map(m => mediaTile(m, item.link, true)).join("")}${item.text_html ? summaryButton(item, true) : ""}</div>` : "";
   const channelSub = item.channel_username ? `@${esc(item.channel_username)} · ` : "";
   return `
     <article class="card post${item.hidden ? " is-hidden" : ""}" data-item="${item.id}">
@@ -904,7 +913,7 @@ function renderSource(src) {
           ${src.link ? `<a class="icon-btn post-link" href="${esc(src.link)}" target="_blank" rel="noopener noreferrer" title="${esc(t("post.open_tg"))}"><i data-lucide="external-link"></i></a>` : ""}
         </div>
       </div>
-      ${media.length ? `<div class="source-media">${media.map(m => `<div class="m" data-full="${esc(m.url)}"><img src="${esc(m.url)}" alt="" loading="lazy"></div>`).join("")}</div>` : ""}
+      ${media.length ? `<div class="source-media">${media.map(m => mediaTile(m, src.link)).join("")}</div>` : ""}
       <div class="post-text">${sanitize(src.text_html || "")}</div>
     </article>`;
 }
