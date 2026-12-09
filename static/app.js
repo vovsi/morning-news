@@ -811,7 +811,7 @@ function hideReason(item) {
     </div>${review}`;
 }
 
-/* A picture opens in the lightbox; a video plays there too, streamed from Telegram (only its thumbnail is kept). */
+/* A picture opens in the lightbox; a video plays in place (only its thumbnail is kept). */
 function mediaTile(m, postLink, withBadge = false) {
   const badge = withBadge && KINDS_WITH_BADGE.has(m.kind)
     ? `<span class="media-badge"><i data-lucide="${m.kind === "video" ? "play" : m.kind === "preview" ? "link" : "file"}"></i>${esc(t(`kind.${m.kind}`))}</span>`
@@ -824,33 +824,30 @@ function mediaTile(m, postLink, withBadge = false) {
   return `<div class="m" data-full="${esc(m.url)}">${img}${badge}</div>`;
 }
 
-/* Ctrl/Cmd-click on a video keeps the plain link: it opens in Telegram. */
-function openLightbox(el, e) {
-  const box = $("#lightbox"), img = box.querySelector("img"), video = box.querySelector("video"), tg = box.querySelector(".lightbox-tg");
-  if (el.dataset.video) {
-    if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-    e.preventDefault();
-    img.hidden = true;
-    img.removeAttribute("src");
-    video.hidden = tg.hidden = false;
-    video.poster = el.dataset.poster || "";
-    video.src = `/api/video?link=${encodeURIComponent(el.dataset.video)}`;
-    tg.href = el.dataset.video;
-    video.play().catch(() => {});
-  } else {
-    video.hidden = tg.hidden = true;
-    img.hidden = false;
-    img.src = el.dataset.full;
-  }
-  box.classList.remove("hidden");
+function openLightbox(el) {
+  $("#lightbox img").src = el.dataset.full;
+  $("#lightbox").classList.remove("hidden");
 }
 
-function closeLightbox() {
-  const box = $("#lightbox"), video = box.querySelector("video");
-  box.classList.add("hidden");
-  video.pause();
-  video.removeAttribute("src");
-  video.load();  // drops the connection that streams the video
+/* A video plays in place of its thumbnail, streamed from Telegram. Ctrl/Cmd-click keeps the plain link to Telegram. */
+function playInline(el, e) {
+  if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+  e.preventDefault();
+  const tile = document.createElement("div");
+  tile.className = "m is-video playing";
+  const video = document.createElement("video");
+  Object.assign(video, { controls: true, autoplay: true, playsInline: true, poster: el.dataset.poster || "" });
+  video.src = `/api/video?link=${encodeURIComponent(el.dataset.video)}`;
+  video.onerror = () => toast(t("video.failed"), "error");
+  tile.append(video);
+  el.replaceWith(tile);
+}
+
+function openMedia(e) {
+  const video = e.target.closest("[data-video]");
+  if (video) return playInline(video, e);
+  const picture = e.target.closest("[data-full]");
+  if (picture) openLightbox(picture);
 }
 
 function renderPost(item) {
@@ -2316,15 +2313,13 @@ function bind() {
       else editRule(action);
       return;
     }
-    const media = e.target.closest("[data-full], [data-video]");
-    if (media) openLightbox(media, e);
+    openMedia(e);
     const spoiler = e.target.closest(".spoiler");
     if (spoiler) spoiler.classList.add("open");
   };
   $("#sources-modal").onclick = e => {
     if (e.target.id === "sources-modal" || e.target.closest("[data-close]")) return closeSources();
-    const media = e.target.closest("[data-full], [data-video]");
-    if (media) openLightbox(media, e);
+    openMedia(e);
     const spoiler = e.target.closest(".spoiler");
     if (spoiler) spoiler.classList.add("open");
   };
@@ -2337,21 +2332,19 @@ function bind() {
   };
   $("#news-modal").onclick = e => {
     if (e.target.id === "news-modal" || e.target.closest("[data-close]")) return closeNews();
-    const media = e.target.closest("[data-full], [data-video]");
-    if (media) openLightbox(media, e);
+    openMedia(e);
     const spoiler = e.target.closest(".spoiler");
     if (spoiler) spoiler.classList.add("open");
   };
-  $("#lightbox").onclick = e => {
-    if (!e.target.closest("video, .lightbox-tg")) closeLightbox();
-  };
-  $("#lightbox video").onerror = () => {
-    if (!$("#lightbox").classList.contains("hidden")) toast(t("video.failed"), "error");
-  };
+  $("#lightbox").onclick = () => $("#lightbox").classList.add("hidden");
+  // One video plays at a time.
+  document.addEventListener("play", e => {
+    document.querySelectorAll("video").forEach(v => { if (v !== e.target) v.pause(); });
+  }, true);
   document.onkeydown = e => {
     if (e.key === "Escape") {
       // The picture opened from the sources window closes first, then the window.
-      if (!$("#lightbox").classList.contains("hidden")) return closeLightbox();
+      if (!$("#lightbox").classList.contains("hidden")) return $("#lightbox").classList.add("hidden");
       closeSources();
       closeNews();
       $("#modal").classList.add("hidden");
