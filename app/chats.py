@@ -36,6 +36,10 @@ class ChatsError(Exception):
     pass
 
 
+class ChatsNothingNew(ChatsError):
+    """Nothing to report for the period: not a failure."""
+
+
 class Phase:
     READING = "reading"
     MAP = "map"
@@ -225,13 +229,14 @@ class ChatsRunner:
         self.done = 0
         self.total = 0
         self.error: str | None = None
+        self.nothing_new = False  # the last run ended with nothing to report (the reason is in `error`)
         self.report_id: int | None = None  # the report the last run made
         self._task: asyncio.Task | None = None
 
     def state(self) -> dict[str, Any]:
         return {
             "running": self.running, "phase": self.phase, "done": self.done, "total": self.total,
-            "error": self.error, "report_id": self.report_id,
+            "error": self.error, "nothing_new": self.nothing_new, "report_id": self.report_id,
         }
 
     async def start(self, hours: int | None) -> None:
@@ -241,6 +246,7 @@ class ChatsRunner:
             raise ChatsError(t("chats.no_sources"))
         await self.telegram.authorized_client()  # fail fast
         self.running, self.phase, self.done, self.total, self.error = True, Phase.READING, 0, 0, None
+        self.nothing_new = False
         # The task inherits the request's language (context variable).
         self._task = asyncio.create_task(self._run(hours))
 
@@ -273,7 +279,7 @@ class ChatsRunner:
             for part in _parts(stream, settings.chat_part_chars)
         ]
         if not jobs:
-            raise ChatsError(t("chats.no_messages"))
+            raise ChatsNothingNew(t("chats.no_messages"))
         self.phase, self.done, self.total = Phase.MAP, 0, len(jobs)
         slots = asyncio.Semaphore(settings.llm_concurrency)
 
@@ -310,11 +316,11 @@ class ChatsRunner:
             read_chats = await self._read(since, now)
             topics = await self._map(read_chats)
             if not topics:
-                raise ChatsError(t("chats.no_topics"))
+                raise ChatsNothingNew(t("chats.no_topics"))
             summary, topics = await self._reduce(topics, user_profile())
             final = combine(summary, topics)
             if not final:
-                raise ChatsError(t("chats.no_topics"))
+                raise ChatsNothingNew(t("chats.no_topics"))
             try:
                 model = await self.llm.current_model()
             except LLMError:
@@ -333,6 +339,8 @@ class ChatsRunner:
                 "mood": summary["mood"],
                 "model": model,
             })
+        except ChatsNothingNew as e:
+            self.error, self.nothing_new = str(e), True
         except (ChatsError, TelegramError, LLMError) as e:
             self.error = str(e)
         except Exception as e:  # noqa: BLE001 — the error is shown on the page

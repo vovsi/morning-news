@@ -56,12 +56,16 @@ class FakeDigest:
 
 
 class FakeChats:
-    def __init__(self, log: list):
+    def __init__(self, log: list, error: str = "LM Studio fell over", nothing_new: bool = False):
         self.log = log
         self.running = False
+        self.error, self.nothing_new = error, nothing_new
 
     def state(self):
-        return {"running": self.running, "phase": None, "done": 0, "total": 0, "error": "LM Studio fell over"}
+        return {
+            "running": self.running, "phase": None, "done": 0, "total": 0,
+            "error": self.error, "nothing_new": self.nothing_new,
+        }
 
     async def start(self, hours):
         self.log.append("chats")
@@ -192,4 +196,22 @@ def test_a_failing_webhook_does_not_stop_the_run(monkeypatch):
         await r._task
 
     asyncio.run(run())
+    assert r.progress.status == RunStatus.DONE
+
+
+def test_chats_with_nothing_new_are_done_not_failed():
+    db.execute(
+        "INSERT INTO chat_sources(peer_kind, tg_id, title, created_at) VALUES(?, ?, ?, ?)",
+        (PeerKind.CHANNEL, 2, "Town", db.now_iso()),
+    )
+    log: list = []
+    r = MorningRunner(FakeDigest(log), FakeChats(log, "no new messages", nothing_new=True), FakeTelegram(), FakeLLM())
+
+    async def run():
+        await r.start()
+        await r._task
+
+    asyncio.run(run())
+    chats = next(s for s in r.progress.steps if s.name == "chats")
+    assert (chats.status, chats.note, chats.error) == (StepStatus.DONE, "no new messages", None)
     assert r.progress.status == RunStatus.DONE

@@ -69,6 +69,10 @@ class SkipStep(Exception):
     pass
 
 
+class NothingNew(Exception):
+    """The step ran fine but found nothing for the period: done, with the reason as a note."""
+
+
 def local_now() -> datetime:
     return datetime.now(settings.timezone)
 
@@ -112,6 +116,8 @@ class StepProgress:
     speed_per_min: float | None = None
     eta_sec: int | None = None
     error: str | None = None
+    # Not an error: why a done step has nothing to show (e.g. no new chat messages).
+    note: str | None = None
     started_at: datetime | None = None
     finished_at: datetime | None = None
     _phase_started: float = 0.0
@@ -137,7 +143,7 @@ class StepProgress:
             "name": self.name, "status": self.status, "phase": self.phase,
             "total": self.total, "processed": self.processed,
             "speed_per_min": self.speed_per_min, "eta_sec": self.eta_sec, "error": self.error,
-            "started_at": _iso(self.started_at), "finished_at": _iso(self.finished_at),
+            "note": self.note, "started_at": _iso(self.started_at), "finished_at": _iso(self.finished_at),
         }
 
 
@@ -277,6 +283,8 @@ class MorningRunner:
                     await jobs[step.name](step)
                     step.status = StepStatus.DONE
                     step.processed = step.total  # the last counters may be missed by the poll
+                except NothingNew as e:
+                    step.status, step.note = StepStatus.DONE, str(e) or None
                 except SkipStep as e:
                     step.status, step.error = StepStatus.SKIPPED, str(e) or None
                 except asyncio.CancelledError:
@@ -355,5 +363,7 @@ class MorningRunner:
             }.get(state["phase"], 0)
             step.update(state["phase"], total, done, fraction)
             await asyncio.sleep(POLL_SECONDS)
+        if state.get("nothing_new"):
+            raise NothingNew(state["error"])
         if state["error"]:
             raise RuntimeError(state["error"])

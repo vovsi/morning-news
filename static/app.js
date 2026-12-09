@@ -1848,6 +1848,7 @@ function morningStepLine(step) {
     <span>${esc(t(`morning.step.${step.name}`))}</span>
     <span class="muted">${esc(t(`morning.status.${step.status}`))}${step.status === "running" ? esc(counts + speed) : ""}</span>
     ${step.error && step.status === "failed" ? `<span class="muted morning-error">${esc(step.error)}</span>` : ""}
+    ${step.note && step.status === "done" ? `<span class="muted morning-error">${esc(step.note)}</span>` : ""}
   </div>`;
 }
 

@@ -107,7 +107,7 @@ While it runs, `data/morning_progress.json` is rewritten every second (atomicall
 | `total`, `processed` | units of the running step: news to filter (while reading Telegram: channels), chat parts for the AI |
 | `speed_per_min`, `eta_sec` | of the running step, within its current phase |
 | `news` | `collected`, `duplicates`, `shown` (in the feed), `hidden` |
-| `steps` | every step: `name`, `status` (`pending`, `running`, `done`, `failed`, `skipped`), counters, times, `error` |
+| `steps` | every step: `name`, `status` (`pending`, `running`, `done`, `failed`, `skipped`), counters, times, `error`, `note` (a done step that found nothing new) |
 
 When `PROGRESS_WEBHOOK_URL` is set in `.env`, the service POSTs `{"event": "started", "started_at": "…"}` to it as the run starts,
 so the app need not poll the file all day. For the Uvula menu-bar app set it to
