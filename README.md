@@ -9,6 +9,7 @@ Runs in Docker on macOS, Windows and Linux. The UI is available in English and R
 - real-time progress: collected / processed / shown / hidden, elapsed / remaining / total;
 - the feed goes from oldest to newest: images, text, channel, time, link to the post;
 - rules are written in plain words, exceptions included (“don't show water outages except in my district”).
+- **macOS: news are ready by the time you're at the Mac.** An optional agent collects news, outages and talks on its own as soon as you unlock the Mac in the morning, see [Morning run on unlock](#morning-run-on-unlock-macos).
 
 ## Requirements
 
@@ -44,6 +45,8 @@ docker compose up -d
 
 http://localhost:8765 → **Get news**.
 
+On a Mac this can happen by itself: see [Morning run on unlock](#morning-run-on-unlock-macos).
+
 To stop:
 
 ```bash
@@ -62,12 +65,25 @@ In the morning, as soon as you open and unlock the Mac, **Get news**, Outages **
 one after another, each after the previous one is finished. The Mac doesn't lock or go to sleep while it runs
 (closing the lid still puts it to sleep).
 
-```bash
-./mac/install.sh
-```
+How to turn it on:
 
-Then **Settings → Morning run**: turn it on and set the time. The first unlock after that time starts the run, once a day;
-if the Mac is already unlocked at that time, the run starts within 5 minutes. **Run now** starts it at once.
+1. Install Xcode Command Line Tools, if you don't have them yet (the agent is built from source on your Mac):
+
+   ```bash
+   xcode-select --install
+   ```
+
+2. Install the agent (once; it starts by itself at every login):
+
+   ```bash
+   ./mac/install.sh
+   ```
+
+3. Open http://localhost:8765 → **Settings → Morning run**, turn on **Run on unlock of the Mac** and set the time
+   (07:00 by default). The line “Mac agent is online” shows the agent is working.
+
+The first unlock after that time starts the run, once a day; if the Mac is already unlocked at that time, the run starts
+within 5 minutes. **Run now** starts it at once. Docker and LM Studio must be running.
 
 - The agent (`mac/MorningAgent.swift`, a LaunchAgent started at login) only calls the site: `POST /api/morning/run` on
   unlock, on wake and every 5 minutes while unlocked. The site decides whether to run. Right after wake, while Telegram or
