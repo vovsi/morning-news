@@ -617,3 +617,13 @@ a.m.is-video { display: block; position: relative; cursor: pointer; }
 .talk-links a:hover { color: var(--accent); }
 .talk-links svg.lucide { width: 13px; height: 13px; }
 .talks-errors { margin-top: 12px; font-size: 13px; color: var(--danger); }
+
+/* Settings → Morning run */
+#morning-time { width: auto; }
+.morning-steps { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.morning-step { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; }
+.morning-step svg { width: 16px; height: 16px; }
+.morning-step.done svg { color: var(--accent); }
+.morning-step.failed svg { color: var(--danger, #d33); }
+.morning-step.pending, .morning-step.skipped { opacity: .6; }
+.morning-error { flex-basis: 100%; padding-left: 24px; font-size: 13px; }

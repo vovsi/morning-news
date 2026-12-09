@@ -176,7 +176,7 @@ function showPanel(panel) {
   $$(".side-tab").forEach(t => t.classList.toggle("active", t.dataset.panel === panel));
   $$(".panel").forEach(p => p.classList.toggle("hidden", p.id !== `panel-${panel}`));
   history.replaceState(null, "", `#settings/${panel}`);
-  ({ telegram: renderTelegram, channels: loadChannels, profile: loadQuiz, prefs: loadFilters, llm: renderLLM, interface: renderInterface })[panel]?.();
+  ({ telegram: renderTelegram, channels: loadChannels, profile: loadQuiz, prefs: loadFilters, llm: renderLLM, morning: renderMorning, interface: renderInterface })[panel]?.();
 }
 
 /* ---------------- status ---------------- */
@@ -1830,6 +1830,82 @@ async function renderLLM() {
     };
   }
   icons();
+}
+
+/* ---------------- settings: morning run ---------------- */
+
+const MORNING_STEP_ICONS = { digest: "newspaper", outages: "zap", chats: "messages-square" };
+const morningUi = { timer: null };
+
+const timeOf = iso => (iso ? new Date(iso).toLocaleTimeString(LANG, { hour: "2-digit", minute: "2-digit" }) : "");
+const dateTimeOf = iso => (iso ? new Date(iso).toLocaleString(LANG, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
+
+function morningStepLine(step) {
+  const counts = step.total ? ` · ${step.processed}/${step.total}` : "";
+  const speed = step.speed_per_min ? ` · ${t("morning.speed", { n: step.speed_per_min })}` : "";
+  return `<div class="morning-step ${esc(step.status)}">
+    <i data-lucide="${MORNING_STEP_ICONS[step.name] || "circle"}"></i>
+    <span>${esc(t(`morning.step.${step.name}`))}</span>
+    <span class="muted">${esc(t(`morning.status.${step.status}`))}${step.status === "running" ? esc(counts + speed) : ""}</span>
+    ${step.error && step.status === "failed" ? `<span class="muted morning-error">${esc(step.error)}</span>` : ""}
+  </div>`;
+}
+
+function morningRunHtml(s) {
+  if (!s.started_at) return `<p class="muted">${esc(t("morning.never"))}</p>`;
+  const running = s.status === "running";
+  const news = s.news || {};
+  return `<div class="field">
+    <label>${esc(t(running ? "morning.running" : "morning.last_run", { time: dateTimeOf(s.started_at) }))}</label>
+    ${running ? `<div class="bar"><div class="bar-fill" style="width:${s.percent}%"></div></div>
+      <div class="bar-caption"><span>${esc(t("morning.step_of", { n: s.step_number, total: s.steps_total }))}</span><span>${s.percent}%</span></div>` : ""}
+    <div class="morning-steps">${s.steps.map(morningStepLine).join("")}</div>
+    ${news.collected ? `<p class="muted">${esc(t("morning.news", { collected: news.collected, shown: news.shown, hidden: news.hidden, duplicates: news.duplicates }))}</p>` : ""}
+    ${!running && s.finished_at ? `<p class="muted">${esc(t("morning.finished", { time: timeOf(s.finished_at), min: Math.max(1, Math.round(s.elapsed_sec / 60)) }))}</p>` : ""}
+  </div>`;
+}
+
+async function renderMorning() {
+  clearTimeout(morningUi.timer);
+  const body = $("#morning-body");
+  let s;
+  try { s = await api("GET", "/api/morning"); }
+  catch (err) { body.innerHTML = `<p class="muted">${esc(err.message)}</p>`; return; }
+  body.innerHTML = `
+    <div class="field">
+      <label class="switch"><input type="checkbox" id="morning-enabled" ${s.enabled ? "checked" : ""}><span class="slider"></span>${esc(t("morning.enabled"))}</label>
+    </div>
+    <div class="field">
+      <label for="morning-time">${esc(t("morning.time"))}</label>
+      <input type="time" id="morning-time" value="${esc(s.time)}" required>
+      <p class="muted">${esc(t("morning.time_hint"))}</p>
+    </div>
+    <div class="field">
+      <p class="muted">${esc(s.agent_seen_at ? t("morning.agent_seen", { time: dateTimeOf(s.agent_seen_at) }) : t("morning.agent_none"))}</p>
+    </div>
+    ${morningRunHtml(s)}
+    <div class="row"><button class="btn" id="morning-now" ${s.status === "running" ? "disabled" : ""}><i data-lucide="play"></i>${esc(t("morning.run_now"))}</button></div>`;
+  const save = async () => {
+    const time = $("#morning-time").value;
+    if (!time) return;
+    try {
+      await api("PUT", "/api/morning/settings", { enabled: $("#morning-enabled").checked, time });
+      toast(t("morning.saved"), "success");
+    } catch (err) { toast(err.message, "error"); }
+    renderMorning();
+  };
+  $("#morning-enabled").onchange = save;
+  $("#morning-time").onchange = save;
+  $("#morning-now").onclick = e => withBusy(e.currentTarget, async () => {
+    const r = await api("POST", "/api/morning/run", { force: true });
+    if (r.result === "not_ready") toast(r.detail || t("morning.not_ready"), "error");
+    renderMorning();
+  });
+  icons();
+  // While it runs and the panel is open: refresh the progress.
+  if (s.status === "running") {
+    morningUi.timer = setTimeout(() => { if (!$("#panel-morning").classList.contains("hidden")) renderMorning(); }, 2000);
+  }
 }
 
 /* ---------------- settings: interface ---------------- */

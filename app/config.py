@@ -1,6 +1,7 @@
 """Application settings loaded from environment (.env via docker compose)."""
 import os
 from dataclasses import dataclass, field
+from datetime import time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -14,6 +15,13 @@ def _int(name: str, default: int) -> int:
         return int(_env(name, str(default)))
     except ValueError:
         return default
+
+
+def _time(name: str, default: str) -> time:
+    try:
+        return time.fromisoformat(_env(name, default))
+    except ValueError:
+        return time.fromisoformat(default)
 
 
 @dataclass(frozen=True)
@@ -77,6 +85,9 @@ class Settings:
     # Topics given to the final AI request at most: the hottest ones.
     chat_reduce_topics: int = max(5, _int("CHAT_REDUCE_TOPICS", 60))
     keep_chat_reports: int = max(1, _int("KEEP_CHAT_REPORTS", 30))
+
+    # Morning run (Mac agent, see mac/): not before this local time, once a day.
+    morning_from: time = _time("MORNING_FROM", "07:00")
 
     @property
     def media_dir(self) -> Path:

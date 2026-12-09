@@ -1,0 +1,154 @@
+"""Morning run: when it starts, steps one after another, a failed step doesn't stop the others, the progress file."""
+import asyncio
+import json
+from datetime import datetime
+
+import pytest
+
+from app import db, morning
+from app.config import settings
+from app.db import ChannelState, DigestStatus, MorningEnabled, PeerKind, SettingKey
+from app.digest import Phase, Progress
+from app.i18n import Lang, set_lang
+from app.morning import MorningRunner, RunStatus, StartResult, StepProgress, StepStatus
+from app.telegram import TelegramError
+
+MORNING = datetime(2026, 12, 10, 7, 30, tzinfo=settings.timezone)
+
+
+class FakeTelegram:
+    def __init__(self, error: str | None = None):
+        self.error = error
+
+    async def authorized_client(self):
+        if self.error:
+            raise TelegramError(self.error)
+
+
+class FakeLLM:
+    async def models(self):
+        return [{"id": "m", "loaded": True, "type": "llm"}]
+
+
+class FakeDigest:
+    def __init__(self, log: list):
+        self.log = log
+        self.state = Progress()
+        self._task = None
+
+    @property
+    def running(self):
+        return self._task is not None and not self._task.done()
+
+    async def start(self, first_since):
+        self.log.append("digest")
+        self.state = Progress(running=True, status=DigestStatus.RUNNING, phase=Phase.FILTERING, total=12, duplicates=2)
+        self._task = asyncio.create_task(self._run())
+
+    async def _run(self):
+        for _ in range(10):
+            await asyncio.sleep(0.01)
+            self.state.processed += 1
+            self.state.shown += 1
+        self.state.running, self.state.phase, self.state.status = False, Phase.DONE, DigestStatus.DONE
+
+
+class FakeChats:
+    def __init__(self, log: list):
+        self.log = log
+        self.running = False
+
+    def state(self):
+        return {"running": self.running, "phase": None, "done": 0, "total": 0, "error": "LM Studio fell over"}
+
+    async def start(self, hours):
+        self.log.append("chats")
+
+
+@pytest.fixture(autouse=True)
+def database(monkeypatch):
+    set_lang(Lang.RU)
+    db.connect()
+    for table in ("channels", "chat_sources", "outage_channels"):
+        db.execute(f"DELETE FROM {table}")
+    db.execute("DELETE FROM settings")
+    db.set_setting(SettingKey.MORNING_ENABLED, MorningEnabled.ON)
+    monkeypatch.setattr(morning, "POLL_SECONDS", 0.01)
+    monkeypatch.setattr(morning, "local_now", lambda: MORNING)
+    monkeypatch.setattr(morning, "address", lambda: "")
+    yield
+    db.close()
+
+
+def runner(log=None, telegram=None) -> MorningRunner:
+    log = [] if log is None else log
+    return MorningRunner(FakeDigest(log), FakeChats(log), telegram or FakeTelegram(), FakeLLM())
+
+
+def test_off_by_default_until_turned_on():
+    db.set_setting(SettingKey.MORNING_ENABLED, None)
+    r = runner()
+    assert asyncio.run(r.start()) == (StartResult.DISABLED, None)
+    assert r.agent_seen_at == MORNING
+
+
+def test_not_before_the_set_time():
+    morning.save_settings(True, "08:15")
+    assert asyncio.run(runner().start()) == (StartResult.TOO_EARLY, "08:15")
+
+
+def test_once_a_day():
+    db.set_setting(SettingKey.MORNING_LAST_RUN, MORNING.date().isoformat())
+    assert asyncio.run(runner().start())[0] == StartResult.DONE_TODAY
+
+
+def test_waits_for_telegram_after_wake():
+    result, detail = asyncio.run(runner(telegram=FakeTelegram("no connection")).start())
+    assert (result, detail) == (StartResult.NOT_READY, "no connection")
+    assert db.get_setting(SettingKey.MORNING_LAST_RUN) is None
+
+
+def test_bad_time_is_refused():
+    with pytest.raises(ValueError):
+        morning.save_settings(True, "7 утра")
+
+
+def test_steps_run_one_after_another_and_a_failure_does_not_stop_them():
+    now = db.now_iso()
+    db.execute(
+        "INSERT INTO channels(tg_id, title, enabled, created_at) VALUES(?, ?, ?, ?)", (1, "News", ChannelState.ENABLED, now),
+    )
+    db.execute(
+        "INSERT INTO chat_sources(peer_kind, tg_id, title, created_at) VALUES(?, ?, ?, ?)", (PeerKind.CHANNEL, 2, "Town", now),
+    )
+    log: list = []
+    r = runner(log)
+
+    async def run():
+        assert (await r.start())[0] == StartResult.STARTED
+        assert (await r.start())[0] == StartResult.RUNNING
+        await r._task
+
+    asyncio.run(run())
+    assert log == ["digest", "chats"]
+    steps = {s.name: s.status for s in r.progress.steps}
+    assert steps == {"digest": StepStatus.DONE, "outages": StepStatus.SKIPPED, "chats": StepStatus.FAILED}
+    assert db.get_setting(SettingKey.MORNING_LAST_RUN) == MORNING.date().isoformat()
+
+    saved = json.loads(morning.progress_path().read_text(encoding="utf-8"))
+    assert saved["status"] == RunStatus.FAILED
+    assert saved["percent"] == 100
+    assert saved["news"] == {"collected": 12, "duplicates": 2, "shown": 10, "hidden": 0}
+    assert saved["steps"][0]["total"] == 10 and saved["steps"][0]["processed"] == 10
+    assert saved["steps"][2]["error"] == "LM Studio fell over"
+    assert saved["steps"][1]["status"] == StepStatus.SKIPPED
+
+
+def test_speed_and_eta_within_a_phase(monkeypatch):
+    clock = iter([100.0, 160.0])
+    monkeypatch.setattr(morning.time, "monotonic", lambda: next(clock))
+    step = StepProgress("digest")
+    step.update("filtering", 100, 10, 0.1)
+    step.update("filtering", 100, 40, 0.4)
+    assert step.speed_per_min == 30
+    assert step.eta_sec == 120

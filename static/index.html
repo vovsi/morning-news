@@ -199,6 +199,7 @@
         <button class="side-tab" data-panel="profile"><i data-lucide="user-round"></i><span data-i18n="side.profile"></span></button>
         <button class="side-tab" data-panel="prefs"><i data-lucide="filter"></i><span data-i18n="side.prefs"></span></button>
         <button class="side-tab" data-panel="llm"><i data-lucide="cpu"></i><span data-i18n="side.llm"></span></button>
+        <button class="side-tab" data-panel="morning"><i data-lucide="alarm-clock"></i><span data-i18n="side.morning"></span></button>
         <button class="side-tab" data-panel="interface"><i data-lucide="languages"></i><span data-i18n="side.interface"></span></button>
       </aside>
 
@@ -256,6 +257,13 @@
         <div class="card panel hidden" id="panel-llm">
           <h2><i data-lucide="cpu"></i> LM Studio</h2>
           <div id="llm-body"></div>
+        </div>
+
+        <!-- Morning run (Mac agent) -->
+        <div class="card panel hidden" id="panel-morning">
+          <h2><i data-lucide="alarm-clock"></i> <span data-i18n="morning.title"></span></h2>
+          <p class="muted" data-i18n="morning.hint"></p>
+          <div id="morning-body"></div>
         </div>
 
         <!-- Interface -->

@@ -33,9 +33,17 @@ class SettingKey:
     FAST_FILTER = "fast_filter"  # compact filtering prompt: FastFilter.ON / unset
     OUTAGE_GROUP = "outage_group"    # power outage group set by the user (empty = determined by the AI)
     OUTAGE_REPORT = "outage_report"  # JSON of the last "Analyze" on the Outages page
+    MORNING_LAST_RUN = "morning_last_run"  # local day (YYYY-MM-DD) of the last finished morning run
+    MORNING_ENABLED = "morning_enabled"    # morning run on unlock of the Mac: MorningEnabled.ON / unset
+    MORNING_FROM = "morning_from"          # morning run not before this local time, HH:MM (unset = MORNING_FROM env)
+    MORNING_LANG = "morning_lang"          # UI language the morning run's AI answers in
 
 
 class FastFilter:
+    ON = "1"
+
+
+class MorningEnabled:
     ON = "1"
 
 

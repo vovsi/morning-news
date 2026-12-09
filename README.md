@@ -56,6 +56,43 @@ After changing the code, rebuild the container: the app and static files are bak
 docker compose up -d --build
 ```
 
+## Morning run on unlock (macOS)
+
+In the morning, as soon as you open and unlock the Mac, **Get news**, Outages **Analyze** and Talks **Build** run
+one after another, each after the previous one is finished. The Mac doesn't lock or go to sleep while it runs
+(closing the lid still puts it to sleep).
+
+```bash
+./mac/install.sh
+```
+
+Then **Settings → Morning run**: turn it on and set the time. The first unlock after that time starts the run, once a day;
+if the Mac is already unlocked at that time, the run starts within 5 minutes. **Run now** starts it at once.
+
+- The agent (`mac/MorningAgent.swift`, a LaunchAgent started at login) only calls the site: `POST /api/morning/run` on
+  unlock, on wake and every 5 minutes while unlocked. The site decides whether to run. Right after wake, while Telegram or
+  LM Studio is not back yet, the agent tries again every 30 s.
+- While the run goes on, the agent holds “no display sleep / no idle sleep”; after it ends the Mac sleeps and locks as usual.
+- A step with nothing set up (no outage channels, no chats) is skipped; a failed step doesn't stop the next ones.
+- The AI answers in the UI language that was on when the settings were saved.
+- Agent log: `~/Library/Logs/morning-news-agent.log`. To remove it: `./mac/uninstall.sh`.
+
+### Progress file
+
+While it runs, `data/morning_progress.json` is rewritten every second (atomically), for other apps to show a progress bar:
+
+| Field | Meaning |
+|---|---|
+| `status` | `idle`, `running`, `done`, `failed` (finished, but some step failed) |
+| `started_at`, `finished_at`, `updated_at` | local time, ISO 8601 |
+| `elapsed_sec` | seconds since the start |
+| `percent` | the whole run, 0–100 |
+| `step`, `step_number`, `steps_total`, `phase` | the running step: `digest`, `outages`, `chats` |
+| `total`, `processed` | units of the running step: news to filter (while reading Telegram: channels), chat parts for the AI |
+| `speed_per_min`, `eta_sec` | of the running step, within its current phase |
+| `news` | `collected`, `duplicates`, `shown` (in the feed), `hidden` |
+| `steps` | every step: `name`, `status` (`pending`, `running`, `done`, `failed`, `skipped`), counters, times, `error` |
+
 ## “Don't show similar”
 
 - Every news card has a **Don't show similar** button → “This topic / This source / This type of news”.

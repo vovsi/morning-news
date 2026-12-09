@@ -294,4 +294,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         Lang.EN: "Enter a @username or a channel link",
         Lang.RU: "Укажите @username или ссылку на канал",
     },
+    "morning.bad_time": {
+        Lang.EN: "Enter the time as HH:MM",
+        Lang.RU: "Укажите время в формате ЧЧ:ММ",
+    },
 }

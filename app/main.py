@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import archive, chats, db, feedback, outages, profile as user_info, weekly
+from . import archive, chats, db, feedback, morning, outages, profile as user_info, weekly
 from .config import settings
 from .db import (
     ChannelState, Decision, DigestStatus, FastFilter, ItemRestored, PeerKind, RuleKind, RuleState, SettingKey, Utility,
@@ -34,6 +34,7 @@ llm = LLMService()
 runner = DigestRunner(telegram, llm)
 weekly_runner = weekly.WeeklyRunner(llm, telegram)
 chats_runner = chats.ChatsRunner(llm, telegram)
+morning_runner = morning.MorningRunner(runner, chats_runner, telegram, llm)
 
 
 @asynccontextmanager
@@ -42,6 +43,7 @@ async def lifespan(_: FastAPI):
     settings.media_dir.mkdir(parents=True, exist_ok=True)
     yield
     await runner.cancel()
+    await morning_runner.cancel()
     await telegram.disconnect()
     await llm.close()
     db.close()
@@ -184,6 +186,17 @@ class ChatSourceIn(BaseModel):
 class ChatsBuildIn(BaseModel):
     # Hours back from now; empty = since the end of the last report.
     hours: int | None = None
+
+
+class MorningSettingsIn(BaseModel):
+    enabled: bool
+    # Local time HH:MM: the run starts on the first unlock of the Mac after it.
+    time: str
+
+
+class MorningRunIn(BaseModel):
+    # Run now: ignore "turned off", "already ran today" and the time (the "Run now" button).
+    force: bool = False
 
 
 class DigestStartIn(BaseModel):
@@ -848,6 +861,32 @@ async def chats_sources_add(body: ChatSourceIn):
 async def chats_sources_delete(source_id: int):
     db.execute("DELETE FROM chat_sources WHERE id = ?", (source_id,))
     return {"ok": True}
+
+
+# ---------- morning run (Mac agent) ----------
+
+@app.get("/api/morning", summary="Morning run: settings, progress of the current or last run")
+async def morning_get():
+    return morning_runner.state()
+
+
+@app.put("/api/morning/settings", summary="Turn the morning run on or off and set its time")
+async def morning_settings(body: MorningSettingsIn):
+    try:
+        morning.save_settings(body.enabled, body.time)
+    except ValueError:
+        raise HTTPException(400, t("morning.bad_time"))
+    return morning_runner.state()
+
+
+@app.post(
+    "/api/morning/run",
+    summary="Start the morning run: news, outages, talks one after another (the Mac agent calls it on unlock)",
+)
+async def morning_run(body: MorningRunIn):
+    """`result`: started, running, disabled, done_today, too_early or not_ready (Telegram / LM Studio not back yet)."""
+    result, detail = await morning_runner.start(body.force)
+    return {"result": result, "detail": detail, **morning_runner.state()}
 
 
 # ---------- digest ----------
