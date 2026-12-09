@@ -21,7 +21,7 @@ from .db import (
 from .digest import DigestError, DigestRunner, item_text, plain_text
 from .i18n import HEADER as LANG_HEADER, get_lang, set_lang, t
 from .llm import LLMError, LLMService, highlights_prompt_version
-from .telegram import TelegramError, TelegramService
+from .telegram import MESSAGE_LINK_RE, TelegramError, TelegramService
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -257,6 +257,49 @@ async def telegram_dialogs():
 @app.get("/api/channels", summary="Configured source channels")
 async def channels_list():
     return db.query("SELECT * FROM channels ORDER BY title COLLATE NOCASE")
+
+
+RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
+
+
+@app.get("/api/video", summary="Stream a channel video from Telegram (nothing is saved), with Range support")
+async def video_stream(link: str = Query(description="Link to the video's message: t.me/<username>/<id> or t.me/c/<id>/<id>"),
+                       range_header: str | None = Header(default=None, alias="Range")):
+    found = MESSAGE_LINK_RE.match(link.strip())
+    if not found:
+        raise HTTPException(400, t("tg.no_video"))
+    tg_id, username, message_id = found.groups()
+    # Only channels of the app: the link must not open any chat of the account.
+    channel = (
+        db.query_one("SELECT * FROM channels WHERE tg_id = ?", (int(tg_id),)) if tg_id
+        else db.query_one("SELECT * FROM channels WHERE username = ? COLLATE NOCASE", (username,))
+    )
+    if channel is None:
+        raise HTTPException(404, t("tg.no_video"))
+    msg = await telegram.video_message(channel, int(message_id))
+    size = msg.document.size
+    start, end = 0, size - 1
+    ranged = RANGE_RE.match(range_header.strip()) if range_header else None
+    if ranged and ranged.group(1):
+        start = int(ranged.group(1))
+        end = min(int(ranged.group(2)), size - 1) if ranged.group(2) else size - 1
+    elif ranged and ranged.group(2):  # suffix range: the last N bytes
+        start = max(size - int(ranged.group(2)), 0)
+    if start > end or start >= size:
+        return JSONResponse(status_code=416, content={}, headers={"Content-Range": f"bytes */{size}"})
+    headers = {
+        "Accept-Ranges": "bytes",
+        "Content-Length": str(end - start + 1),
+        "Cache-Control": "private, max-age=3600",
+    }
+    if ranged:
+        headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+    return StreamingResponse(
+        telegram.stream_video(msg, start, end),
+        status_code=206 if ranged else 200,
+        media_type=msg.document.mime_type or "video/mp4",
+        headers=headers,
+    )
 
 
 @app.post("/api/channels", summary="Add a channel by @username, link or Telegram id")

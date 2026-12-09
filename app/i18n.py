@@ -242,6 +242,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         Lang.EN: "Telegram is not connected — sign in in settings",
         Lang.RU: "Telegram не подключён — авторизуйтесь в настройках",
     },
+    "tg.no_video": {
+        Lang.EN: "The video is not found in Telegram",
+        Lang.RU: "Видео не найдено в Telegram",
+    },
     "tg.phone_required": {
         Lang.EN: "Enter a phone number (or TG_PHONE in .env)",
         Lang.RU: "Укажите номер телефона (или TG_PHONE в .env)",

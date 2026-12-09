@@ -2,6 +2,9 @@
 import asyncio
 import logging
 import re
+import time
+from collections import OrderedDict
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -28,6 +31,13 @@ log = logging.getLogger("morning-news.telegram")
 LINK_RE = re.compile(r"^(?:https?://)?(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)/(.+)$", re.I)
 PRIVATE_LINK_RE = re.compile(r"^c/(\d+)")
 USERNAME_RE = re.compile(r"^(?:s/)?([A-Za-z0-9_]{4,})")
+# Link to one channel message: t.me/<username>/<id> or t.me/c/<tg_id>/<id>.
+MESSAGE_LINK_RE = re.compile(r"^(?:https?://)?t\.me/(?:c/(\d+)|([A-Za-z0-9_]{4,}))/(\d+)(?:\?.*)?$", re.I)
+# Videos are streamed from Telegram in parts of this size (the largest Telegram serves per request).
+VIDEO_PART = 512 * 1024
+# Messages of videos being watched are kept, so each seek does not ask Telegram for the message again.
+VIDEO_CACHE_SIZE = 32
+VIDEO_CACHE_TTL = 30 * 60
 
 
 class TelegramError(Exception):
@@ -99,6 +109,7 @@ class TelegramService:
         self._code_hash: str | None = None
         self._password_needed = False
         self._download_slots = asyncio.Semaphore(settings.tg_concurrency)
+        self._videos: OrderedDict[tuple[int, int], tuple[float, Message]] = OrderedDict()
 
     @property
     def configured(self) -> bool:
@@ -472,3 +483,39 @@ class TelegramService:
             saved = await client.download_media(media.webpage.photo, file=str(target_dir / f"{msg.id}_preview.jpg"))
             return saved, "preview"
         return None, ""
+
+    # ---------- video streaming ----------
+
+    async def video_message(self, channel: dict[str, Any], message_id: int) -> Message:
+        """The message of a video, for streaming it without saving."""
+        key = (channel["tg_id"], message_id)
+        cached = self._videos.get(key)
+        if cached and time.monotonic() - cached[0] < VIDEO_CACHE_TTL:
+            self._videos.move_to_end(key)
+            return cached[1]
+        client = await self.authorized_client()
+        entity = await asyncio.wait_for(self._input_entity(client, channel), settings.tg_timeout)
+        msg = await asyncio.wait_for(client.get_messages(entity, ids=message_id), settings.tg_timeout)
+        if not isinstance(msg, Message) or not msg.document or not (msg.video or msg.gif):
+            raise TelegramError(t("tg.no_video"))
+        self._videos[key] = (time.monotonic(), msg)
+        while len(self._videos) > VIDEO_CACHE_SIZE:
+            self._videos.popitem(last=False)
+        return msg
+
+    async def stream_video(self, msg: Message, start: int, end: int) -> AsyncIterator[bytes]:
+        """Bytes start..end (inclusive) of the video, read from Telegram part by part."""
+        client = await self.authorized_client()
+        aligned = start - start % VIDEO_PART
+        skip = start - aligned
+        left = end - start + 1
+        async for part in client.iter_download(
+            msg.document, offset=aligned, request_size=VIDEO_PART, file_size=msg.document.size,
+        ):
+            data = bytes(part)[skip:left + skip]
+            skip = 0
+            if data:
+                yield data
+                left -= len(data)
+            if left <= 0:
+                break
