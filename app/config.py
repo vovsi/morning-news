@@ -62,6 +62,22 @@ class Settings:
     outage_post_chars: int = max(500, _int("OUTAGE_POST_CHARS", 1800))
     outage_max_tokens: int = max(512, _int("OUTAGE_MAX_TOKENS", 2048))
 
+    # Talks page ("what people talk about" in group chats).
+    # Period read when there is no previous report, and the longest period one report covers.
+    chat_default_hours: int = max(1, _int("CHAT_DEFAULT_HOURS", 24))
+    chat_max_hours: int = max(1, _int("CHAT_MAX_HOURS", 24 * 7))
+    # Newest messages read from one chat per report at most (busy chats: thousands a day).
+    chat_max_messages: int = max(50, _int("CHAT_MAX_MESSAGES", 2000))
+    # Messages shorter than this ("+", "lol", "да") are noise and never reach the AI.
+    chat_min_chars: int = max(1, _int("CHAT_MIN_CHARS", 12))
+    # How much of each message goes to the AI, and how many characters of messages go in one request.
+    chat_message_chars: int = max(80, _int("CHAT_MESSAGE_CHARS", 300))
+    chat_part_chars: int = max(2000, _int("CHAT_PART_CHARS", 10000))
+    chat_max_tokens: int = max(1024, _int("CHAT_MAX_TOKENS", 4096))
+    # Topics given to the final AI request at most: the hottest ones.
+    chat_reduce_topics: int = max(5, _int("CHAT_REDUCE_TOPICS", 60))
+    keep_chat_reports: int = max(1, _int("KEEP_CHAT_REPORTS", 30))
+
     @property
     def media_dir(self) -> Path:
         return self.data_dir / "media"

@@ -13,9 +13,11 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import archive, db, feedback, outages, profile as user_info, weekly
+from . import archive, chats, db, feedback, outages, profile as user_info, weekly
 from .config import settings
-from .db import ChannelState, Decision, DigestStatus, FastFilter, ItemRestored, RuleKind, RuleState, SettingKey, Utility
+from .db import (
+    ChannelState, Decision, DigestStatus, FastFilter, ItemRestored, PeerKind, RuleKind, RuleState, SettingKey, Utility,
+)
 from .digest import DigestError, DigestRunner, item_text, plain_text
 from .i18n import HEADER as LANG_HEADER, get_lang, set_lang, t
 from .llm import LLMError, LLMService, highlights_prompt_version
@@ -31,6 +33,7 @@ telegram = TelegramService()
 llm = LLMService()
 runner = DigestRunner(telegram, llm)
 weekly_runner = weekly.WeeklyRunner(llm, telegram)
+chats_runner = chats.ChatsRunner(llm, telegram)
 
 
 @asynccontextmanager
@@ -57,6 +60,7 @@ app = FastAPI(title="Morning News", version="1.0", lifespan=lifespan, dependenci
 @app.exception_handler(DigestError)
 @app.exception_handler(outages.OutageError)
 @app.exception_handler(weekly.WeeklyError)
+@app.exception_handler(chats.ChatsError)
 async def known_error_handler(_: Request, exc: Exception):
     return JSONResponse(status_code=400, content={"detail": str(exc)})
 
@@ -169,6 +173,17 @@ class OutageChannelIn(BaseModel):
 
 class OutageGroupIn(BaseModel):
     group: str = ""
+
+
+class ChatSourceIn(BaseModel):
+    ref: str | None = None
+    tg_id: int | None = None
+    peer_kind: str | None = None
+
+
+class ChatsBuildIn(BaseModel):
+    # Hours back from now; empty = since the end of the last report.
+    hours: int | None = None
 
 
 class DigestStartIn(BaseModel):
@@ -708,6 +723,71 @@ async def outages_group(body: OutageGroupIn):
     group = body.group.strip()
     db.set_setting(SettingKey.OUTAGE_GROUP, group or None)
     return {"group": group}
+
+
+# ---------- talks (group chats) ----------
+
+def _chats_payload(report_id: int | None = None) -> dict:
+    report = chats.report(report_id)
+    if report_id is not None and report is None:
+        raise HTTPException(404, t("chats.not_found"))
+    return {
+        "report": report,
+        "saved": chats.saved_reports(),
+        "sources": db.query("SELECT id FROM chat_sources LIMIT 1") != [],
+        "default_hours": settings.chat_default_hours,
+        "max_hours": settings.chat_max_hours,
+        **chats_runner.state(),
+    }
+
+
+@app.get("/api/chats", summary="Latest \"what people talk about\" report, saved reports and the state of a build")
+async def chats_get():
+    return _chats_payload()
+
+
+@app.get("/api/chats/reports/{report_id}", summary="A saved \"what people talk about\" report")
+async def chats_report(report_id: int):
+    return _chats_payload(report_id)
+
+
+@app.post("/api/chats/build", summary="Read the group chats and make a \"what people talk about\" report")
+async def chats_build(body: ChatsBuildIn):
+    """Runs in the background: the state and the result come from GET /api/chats."""
+    await chats_runner.start(body.hours if body.hours and body.hours > 0 else None)
+    return _chats_payload()
+
+
+@app.get("/api/chats/sources", summary="Group chats the talks are read from")
+async def chats_sources():
+    return db.query("SELECT * FROM chat_sources ORDER BY title COLLATE NOCASE")
+
+
+@app.get("/api/chats/dialogs", summary="Group chats the account is in, for picking")
+async def chats_dialogs():
+    added = {(row["peer_kind"], row["tg_id"]) for row in db.query("SELECT peer_kind, tg_id FROM chat_sources")}
+    return [{**d, "added": (d["peer_kind"], d["tg_id"]) in added} for d in await telegram.group_dialogs()]
+
+
+@app.post("/api/chats/sources", summary="Add a group chat by @username, link or Telegram id")
+async def chats_sources_add(body: ChatSourceIn):
+    if not body.ref and not body.tg_id:
+        raise HTTPException(400, t("api.channel_required"))
+    peer_kind = body.peer_kind if body.peer_kind in PeerKind.ALL else None
+    info = await telegram.resolve_chat(body.ref, body.tg_id, peer_kind)
+    if db.query_one("SELECT id FROM chat_sources WHERE peer_kind = ? AND tg_id = ?", (info["peer_kind"], info["tg_id"])):
+        raise HTTPException(400, t("chats.exists", title=info["title"]))
+    source_id = db.execute(
+        "INSERT INTO chat_sources(peer_kind, tg_id, username, title, avatar, created_at) VALUES(?, ?, ?, ?, ?, ?)",
+        (info["peer_kind"], info["tg_id"], info["username"], info["title"], info["avatar"], db.now_iso()),
+    )
+    return db.query_one("SELECT * FROM chat_sources WHERE id = ?", (source_id,))
+
+
+@app.delete("/api/chats/sources/{source_id}", summary="Remove a group chat")
+async def chats_sources_delete(source_id: int):
+    db.execute("DELETE FROM chat_sources WHERE id = ?", (source_id,))
+    return {"ok": True}
 
 
 # ---------- digest ----------

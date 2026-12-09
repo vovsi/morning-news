@@ -182,6 +182,56 @@ PROMPTS: dict[str, dict] = {
         ),
         "weekly_entry": "[{date}] канал «{channel}»",
         "weekly_notes": "ВЫЖИМКА СОБЫТИЙ ЗА ПЕРИОД",
+        "chat_map": (
+            "Ты читаешь переписку группового Telegram-чата, где обсуждают что угодно, и выписываешь, о чём там "
+            "говорят. Дан кусок переписки: каждое сообщение — [номер] участник (время), «↳N» — ответ на сообщение N, "
+            "«↳ (раньше)» — ответ на сообщение вне куска, «+N» — реакции.\n"
+            "Выдели темы, которые стоит знать человеку, у которого нет времени читать чат: новости и факты, которых "
+            "нет в СМИ, слухи, предупреждения (проверки, перекрытия, мошенники, опасность), полезные советы и "
+            "рекомендации (куда обратиться, что купить, как решить проблему), заметные споры и мнения, жалобы на "
+            "сервисы, вопросы, которые волнуют многих. Отбрось болтовню, приветствия, шутки ради шуток, флуд, "
+            "рекламу, оффтоп из одной реплики, ссоры между участниками и личное, что не касается остальных.\n"
+            "Для каждой темы:\n"
+            "title — суть, до 8 слов;\n"
+            "summary — что говорят, 1–2 коротких предложения (до 40 слов), с конкретикой из сообщений: места, "
+            "названия, цифры, время; если мнения разошлись — кратко обе стороны; не называй участников;\n"
+            "kind — news (новость, факт), rumor (слух, не подтверждено), alert (предупреждение), advice (совет, "
+            "рекомендация), opinion (мнение, спор), question (вопрос, просьба о помощи), complaint (жалоба);\n"
+            "messages — номера ВСЕХ сообщений куска, относящихся к теме;\n"
+            "key — номер самого содержательного сообщения темы.\n"
+            "Пиши на русском. Только то, что есть в сообщениях, без выдумок. Если стоящих тем нет — пустой список. "
+            "Ответь строго JSON: {\"topics\": [{\"title\": \"…\", \"summary\": \"…\", \"kind\": \"…\", "
+            "\"messages\": [номера], \"key\": номер}]}."
+        ),
+        "chat_part": "ЧАТ «{chat}»",
+        "chat_member": "У{n}",
+        "chat_earlier": "↳ (раньше)",
+        "chat_reduce": (
+            "Ты готовишь короткую сводку «о чём говорят» в групповых Telegram-чатах для человека, у которого нет "
+            "времени их читать. Даны темы, найденные в чатах за период: [Tномер], чат, сколько сообщений, участников "
+            "и реакций, тип, суть. Может быть дан список тем прошлой сводки и сведения о пользователе.\n"
+            "1. Объедини одинаковые темы (в том числе из разных чатов) в одну.\n"
+            "2. Отбрось мелкое и неинтересное: то, что обсудили мимоходом и без пользы.\n"
+            "3. Для каждой оставшейся темы:\n"
+            "title — суть, до 8 слов;\n"
+            "summary — что говорят, 1–3 коротких предложения (до 50 слов), с конкретикой; для слуха явно скажи, "
+            "что это не подтверждено; не называй участников;\n"
+            "kind — тип, как в темах (news, rumor, alert, advice, opinion, question, complaint);\n"
+            "importance — 1–5: насколько стоит знать (5 — касается многих или лично пользователя, срочно, полезно; "
+            "1 — просто любопытно). Темы, которые прямо касаются пользователя по сведениям о нём, — выше;\n"
+            "novelty — new, если темы не было в прошлой сводке, ongoing — если о ней всё ещё говорят;\n"
+            "why — чем это полезно или важно пользователю, одно короткое предложение (до 20 слов); "
+            "пустая строка, если нечего сказать;\n"
+            "sources — номера тем [T…], из которых она собрана.\n"
+            "mood — одно короткое предложение: общее настроение в чатах за период.\n"
+            "Расположи темы от самой важной к менее важной. Пиши просто и по делу, на русском, без выдумок. "
+            "Ответь строго JSON: {\"topics\": [{\"title\": \"…\", \"summary\": \"…\", \"kind\": \"…\", "
+            "\"importance\": число, \"novelty\": \"new|ongoing\", \"why\": \"…\", \"sources\": [номера]}], "
+            "\"mood\": \"…\"}."
+        ),
+        "chat_topics": "ТЕМЫ ИЗ ЧАТОВ",
+        "chat_topic_entry": "[T{n}] чат «{chat}», сообщений {messages}, участников {people}, реакций {reactions}, тип {kind}",
+        "chat_previous": "ТЕМЫ ПРОШЛОЙ СВОДКИ",
         "highlights": (
             "Ты разбираешь новостную ленту для человека, у которого нет времени читать всё. "
             "Даны новости (номер в квадратных скобках, канал, текст) и, если есть, сведения о пользователе.\n"
@@ -473,6 +523,57 @@ PROMPTS: dict[str, dict] = {
         ),
         "weekly_entry": "[{date}] channel “{channel}”",
         "weekly_notes": "DIGEST OF THE PERIOD'S EVENTS",
+        "chat_map": (
+            "You read the messages of a Telegram group chat where people talk about anything, and write down what "
+            "they talk about. You get a piece of the chat: each message is [number] participant (time), \"↳N\" is "
+            "an answer to message N, \"↳ (earlier)\" an answer to a message outside the piece, \"+N\" reactions.\n"
+            "Pick the topics worth knowing for a person who has no time to read the chat: news and facts the media "
+            "don't have, rumours, warnings (checks, closed roads, scammers, danger), useful advice and recommendations "
+            "(where to go, what to buy, how to solve a problem), notable arguments and opinions, complaints about "
+            "services, questions many people care about. Drop chit-chat, greetings, jokes for their own sake, flood, "
+            "ads, one-line off-topic, quarrels between participants and anything personal that concerns no one else.\n"
+            "For each topic:\n"
+            "title — the gist, up to 8 words;\n"
+            "summary — what people say, 1–2 short sentences (up to 40 words), with specifics from the messages: "
+            "places, names, numbers, times; if opinions differ, both sides briefly; don't name participants;\n"
+            "kind — news (news, a fact), rumor (unconfirmed), alert (a warning), advice (advice, a recommendation), "
+            "opinion (opinion, argument), question (a question, a request for help), complaint;\n"
+            "messages — the numbers of ALL messages of the piece on the topic;\n"
+            "key — the number of the topic's most informative message.\n"
+            "Write in English. Only what the messages say, invent nothing. If there is nothing worth telling, "
+            "an empty list. Reply strictly with JSON: {\"topics\": [{\"title\": \"…\", \"summary\": \"…\", "
+            "\"kind\": \"…\", \"messages\": [numbers], \"key\": number}]}."
+        ),
+        "chat_part": "CHAT “{chat}”",
+        "chat_member": "P{n}",
+        "chat_earlier": "↳ (earlier)",
+        "chat_reduce": (
+            "You write a short \"what people talk about\" summary of Telegram group chats for a person who has no "
+            "time to read them. You get the topics found in the chats for a period: [Tnumber], chat, how many "
+            "messages, participants and reactions, kind, gist. There may also be the topics of the previous summary "
+            "and information about the user.\n"
+            "1. Combine the same topics (from different chats too) into one.\n"
+            "2. Drop the minor and uninteresting: things mentioned in passing and of no use.\n"
+            "3. For each topic left:\n"
+            "title — the gist, up to 8 words;\n"
+            "summary — what people say, 1–3 short sentences (up to 50 words), with specifics; for a rumour say "
+            "plainly it is unconfirmed; don't name participants;\n"
+            "kind — as in the topics (news, rumor, alert, advice, opinion, question, complaint);\n"
+            "importance — 1–5: how much it is worth knowing (5 — concerns many people or the user personally, urgent, "
+            "useful; 1 — just curious). Topics that directly concern the user by the information about them rank higher;\n"
+            "novelty — new if the topic was not in the previous summary, ongoing if people still talk about it;\n"
+            "why — why it is useful or important to the user, one short sentence (up to 20 words); "
+            "an empty string if there is nothing to say;\n"
+            "sources — the numbers of the [T…] topics it is made of.\n"
+            "mood — one short sentence: the overall mood in the chats for the period.\n"
+            "Order the topics from the most important. Write plainly and to the point, in English, invent nothing. "
+            "Reply strictly with JSON: {\"topics\": [{\"title\": \"…\", \"summary\": \"…\", \"kind\": \"…\", "
+            "\"importance\": number, \"novelty\": \"new|ongoing\", \"why\": \"…\", \"sources\": [numbers]}], "
+            "\"mood\": \"…\"}."
+        ),
+        "chat_topics": "TOPICS FROM THE CHATS",
+        "chat_topic_entry": "[T{n}] chat “{chat}”, messages {messages}, participants {people}, reactions {reactions}, kind {kind}",
+        "chat_previous": "TOPICS OF THE PREVIOUS SUMMARY",
         "highlights": (
             "You sort a news feed for a person who has no time to read it all. "
             "You get the news (number in square brackets, channel, text) and, if any, information about the user.\n"
@@ -757,6 +858,58 @@ WEEKLY_MAX_TOKENS = 8192
 WEEKLY_MAX_LIST = 3
 # The map step's answer when a part of the news has nothing significant.
 WEEKLY_NOTHING = ("—", "-")
+
+# Talks page: kinds of chat topics, and the JSON of the map (per piece of a chat) and reduce (all chats) steps.
+CHAT_KINDS = ("news", "rumor", "alert", "advice", "opinion", "question", "complaint")
+CHAT_NOVELTY = ("new", "ongoing")
+CHAT_IMPORTANCE = (1, 5)
+CHAT_MAP_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "topics": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string"},
+                    "summary": {"type": "string"},
+                    "kind": {"type": "string", "enum": list(CHAT_KINDS)},
+                    "messages": {"type": "array", "items": {"type": "integer"}},
+                    "key": {"type": "integer"},
+                },
+                "required": ["title", "summary", "kind", "messages", "key"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["topics"],
+    "additionalProperties": False,
+}
+CHAT_REDUCE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "topics": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string"},
+                    "summary": {"type": "string"},
+                    "kind": {"type": "string", "enum": list(CHAT_KINDS)},
+                    "importance": {"type": "integer", "minimum": CHAT_IMPORTANCE[0], "maximum": CHAT_IMPORTANCE[1]},
+                    "novelty": {"type": "string", "enum": list(CHAT_NOVELTY)},
+                    "why": {"type": "string"},
+                    "sources": {"type": "array", "items": {"type": "integer"}},
+                },
+                "required": ["title", "summary", "kind", "importance", "novelty", "why", "sources"],
+                "additionalProperties": False,
+            },
+        },
+        "mood": {"type": "string"},
+    },
+    "required": ["topics", "mood"],
+    "additionalProperties": False,
+}
 
 
 # Most specific first. "unaddressed" ("whoever has no power now") is kept only if the user's group schedule
@@ -1227,6 +1380,79 @@ class LLMService:
         if not result:
             raise LLMError(t("llm.parse_failed", error=raw[:200]))
         return {"shifts": result, "noise": str(answer.get("noise") or "").strip()}
+
+    async def chat_topics(self, chat_title: str, lines: list[str]) -> list[dict]:
+        """Topics of a piece of a group chat: [{"title", "summary", "kind", "messages", "key"}].
+
+        A piece that does not fit into the model context is split in two; a single message is given up.
+        """
+        p = _prompts()
+        user = f"{p['chat_part'].format(chat=chat_title)}:\n" + "\n".join(lines)
+        try:
+            raw = await self.chat(p["chat_map"], user, CHAT_MAP_SCHEMA, max_tokens=settings.chat_max_tokens)
+        except LLMContextOverflow:
+            if len(lines) == 1:
+                raise
+            middle = len(lines) // 2
+            log.info("context overflow, chat piece of %s messages split in two", len(lines))
+            return (await self.chat_topics(chat_title, lines[:middle])) + (await self.chat_topics(chat_title, lines[middle:]))
+        match = JSON_RE.search(raw)
+        try:
+            topics = json.loads(match.group(0) if match else raw)["topics"]
+        except (ValueError, TypeError, KeyError) as e:
+            raise LLMError(t("llm.parse_failed", error=raw[:200])) from e
+        result = []
+        for topic in topics if isinstance(topics, list) else []:
+            if not isinstance(topic, dict):
+                continue
+            title = str(topic.get("title") or "").strip().strip(QUOTES).strip()
+            if not title:
+                continue
+            messages = topic.get("messages")
+            result.append({
+                "title": title,
+                "summary": str(topic.get("summary") or "").strip(),
+                "kind": topic.get("kind") if topic.get("kind") in CHAT_KINDS else CHAT_KINDS[0],
+                "messages": [n for n in (messages if isinstance(messages, list) else []) if isinstance(n, int)],
+                "key": topic.get("key") if isinstance(topic.get("key"), int) else None,
+            })
+        return result
+
+    async def chat_summary(self, entries: list[str], previous: list[str], profile: str | None = None) -> dict:
+        """{"topics": [{"title", "summary", "kind", "importance", "novelty", "why", "sources"}], "mood"}
+        from the topics of all chats ("[T1] …" entries). Context overflow is left to the caller."""
+        p = _prompts()
+        user = _profile_block(profile)
+        if previous:
+            user += f"{p['chat_previous']}:\n" + "\n".join(f"• {title}" for title in previous) + "\n\n"
+        user += f"{p['chat_topics']}:\n" + "\n".join(entries)
+        raw = await self.chat(p["chat_reduce"], user, CHAT_REDUCE_SCHEMA, max_tokens=settings.chat_max_tokens)
+        match = JSON_RE.search(raw)
+        try:
+            answer = json.loads(match.group(0) if match else raw)
+            topics = answer["topics"]
+        except (ValueError, TypeError, KeyError) as e:
+            raise LLMError(t("llm.parse_failed", error=raw[:200])) from e
+        low, high = CHAT_IMPORTANCE
+        result = []
+        for topic in topics if isinstance(topics, list) else []:
+            if not isinstance(topic, dict):
+                continue
+            title = str(topic.get("title") or "").strip().strip(QUOTES).strip()
+            if not title:
+                continue
+            importance = topic.get("importance")
+            sources = topic.get("sources")
+            result.append({
+                "title": title,
+                "summary": str(topic.get("summary") or "").strip(),
+                "kind": topic.get("kind") if topic.get("kind") in CHAT_KINDS else CHAT_KINDS[0],
+                "importance": min(high, max(low, importance)) if isinstance(importance, int) else low,
+                "novelty": topic.get("novelty") if topic.get("novelty") in CHAT_NOVELTY else CHAT_NOVELTY[0],
+                "why": str(topic.get("why") or "").strip(),
+                "sources": [n for n in (sources if isinstance(sources, list) else []) if isinstance(n, int)],
+            })
+        return {"topics": result, "mood": str(answer.get("mood") or "").strip()}
 
     async def analyze_outages(
         self, utility: str, profile: str, group: str | None, now: str, posts: list[dict],

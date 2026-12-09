@@ -127,6 +127,21 @@ The **Outages** tab shows whether there is power and water at your address now a
 `OUTAGE_MAX_CHARS` (9000) and `OUTAGE_POST_CHARS` (1800) limit how much text goes to the AI; it is halved if it doesn't fit
 into the model context.
 
+## Talks
+
+The **Talks** tab tells what people talk about in group chats (gossip, rumours, advice, complaints) — chats where
+people just talk, not news channels. They never reach the feed, the rules or the archive.
+
+- **Chats** (sub-tab): add group chats by @username / link or pick them from your chats (supergroups and old basic groups).
+- **Collect** reads the chats since the last report (`CHAT_DEFAULT_HOURS`, 24, the first time) or for the chosen hours,
+  at most `CHAT_MAX_HOURS` (168) and the newest `CHAT_MAX_MESSAGES` (2000) messages per chat.
+- Short messages (under `CHAT_MIN_CHARS`, 12) and bots never reach the AI. Participants are anonymous for the AI (“P3”).
+- Map: each piece of a chat (`CHAT_PART_CHARS`, 10000; forum topics apart) gives its topics and their messages.
+  How hot a topic is — messages, participants, reactions — is counted from the messages: the AI's ones plus every answer to them.
+- Reduce: the `CHAT_REDUCE_TOPICS` (60) hottest topics of all chats are combined, ranked by importance (and your
+  “About me” answers) and marked new / still talked about against the previous report. Each topic links to its key message.
+- The last `KEEP_CHAT_REPORTS` (30) reports are kept and can be opened again.
+
 ## Language
 
 The UI language is stored in the browser (`localStorage`) and sent with every API request in the `X-Lang` header (`en` or `ru`).

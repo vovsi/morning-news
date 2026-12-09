@@ -23,6 +23,7 @@
     <button class="tab active" data-view="feed"><i data-lucide="newspaper"></i><span data-i18n="nav.feed"></span></button>
     <button class="tab" data-view="digest"><i data-lucide="calendar-days"></i><span data-i18n="nav.digest"></span></button>
     <button class="tab" data-view="outages"><i data-lucide="plug-zap"></i><span data-i18n="nav.outages"></span></button>
+    <button class="tab" data-view="chats"><i data-lucide="messages-square"></i><span data-i18n="nav.chats"></span></button>
   </nav>
   <div class="status-pills">
     <span class="pill" id="pill-tg" title="Telegram"><i data-lucide="send"></i><span class="dot"></span></span>
@@ -162,6 +163,33 @@
     </div>
   </section>
 
+  <!-- ================= TALKS (group chats) ================= -->
+  <section class="view hidden" id="view-chats">
+    <div class="subtabs">
+      <button class="subtab active" data-chats-tab="report"><i data-lucide="messages-square"></i><span data-i18n="chats.tab_report"></span></button>
+      <div class="outage-bar" id="chats-bar">
+        <div class="select-wrap"><i data-lucide="clock"></i><select id="chats-period"></select></div>
+        <button class="btn small primary" id="btn-chats-build"><i data-lucide="sparkles"></i><span data-i18n="chats.build"></span></button>
+      </div>
+      <button class="subtab subtab-icon" data-chats-tab="settings" data-i18n-title="chats.tab_settings"><i data-lucide="settings-2"></i></button>
+    </div>
+
+    <div id="chats-report"></div>
+
+    <div id="chats-settings" class="hidden">
+      <div class="card">
+        <h2><i data-lucide="users-round"></i> <span data-i18n="chats.sources_title"></span></h2>
+        <p class="muted" data-i18n="chats.sources_hint"></p>
+        <form class="row" id="chats-source-form">
+          <div class="input-icon"><i data-lucide="at-sign"></i><input id="chats-source-input" data-i18n-placeholder="chats.placeholder" autocomplete="off"></div>
+          <button class="btn primary" type="submit"><i data-lucide="plus"></i><span data-i18n="common.add"></span></button>
+          <button class="btn" type="button" id="btn-chats-dialogs"><i data-lucide="list-plus"></i><span data-i18n="chats.from_dialogs"></span></button>
+        </form>
+        <div class="list" id="chats-sources"></div>
+      </div>
+    </div>
+  </section>
+
   <!-- ================= SETTINGS ================= -->
   <section class="view hidden" id="view-settings">
     <div class="settings-layout">
@@ -251,7 +279,7 @@
 <div class="modal hidden" id="modal">
   <div class="modal-box card">
     <div class="modal-head">
-      <h3><i data-lucide="list-plus"></i> <span data-i18n="dialogs.title"></span></h3>
+      <h3><i data-lucide="list-plus"></i> <span id="dialogs-title" data-i18n="dialogs.title"></span></h3>
       <button class="icon-btn" data-close><i data-lucide="x"></i></button>
     </div>
     <div class="input-icon"><i data-lucide="search"></i><input id="dialogs-search" data-i18n-placeholder="common.search" autocomplete="off"></div>

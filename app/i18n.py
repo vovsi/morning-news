@@ -175,6 +175,35 @@ MESSAGES: dict[str, dict[str, str]] = {
         Lang.EN: "The period starts in the future",
         Lang.RU: "Период начинается в будущем",
     },
+    # talks (group chats)
+    "chats.running": {
+        Lang.EN: "The talks are already being collected",
+        Lang.RU: "Разговоры уже собираются",
+    },
+    "chats.no_sources": {
+        Lang.EN: "Add group chats first",
+        Lang.RU: "Сначала добавьте чаты",
+    },
+    "chats.no_messages": {
+        Lang.EN: "The chats have no messages worth reading for this period",
+        Lang.RU: "В чатах за этот период нет сообщений, которые стоит читать",
+    },
+    "chats.no_topics": {
+        Lang.EN: "The AI found nothing worth telling in the chats",
+        Lang.RU: "ИИ не нашёл в чатах ничего стоящего",
+    },
+    "chats.all_failed": {
+        Lang.EN: "No chat could be read: {errors}",
+        Lang.RU: "Не удалось прочитать ни один чат: {errors}",
+    },
+    "chats.exists": {
+        Lang.EN: "“{title}” is already added",
+        Lang.RU: "«{title}» уже добавлен",
+    },
+    "chats.not_found": {
+        Lang.EN: "Report not found",
+        Lang.RU: "Отчёт не найден",
+    },
     # LM Studio
     "llm.unavailable_url": {
         Lang.EN: "LM Studio is unavailable ({url}): {error}",
@@ -248,6 +277,10 @@ MESSAGES: dict[str, dict[str, str]] = {
     "tg.not_channel": {
         Lang.EN: "This is not a channel or a group",
         Lang.RU: "Это не канал и не группа",
+    },
+    "tg.not_group": {
+        Lang.EN: "This is not a group chat (a channel goes to the news sources)",
+        Lang.RU: "Это не групповой чат (каналы добавляются в источники новостей)",
     },
     "tg.timeout": {
         Lang.EN: "Telegram didn't answer in time (channel “{title}”), try again",

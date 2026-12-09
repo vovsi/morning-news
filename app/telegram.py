@@ -16,11 +16,12 @@ from telethon.errors import (
     PhoneNumberInvalidError,
     SessionPasswordNeededError,
 )
-from telethon.tl.types import Channel, Message, MessageMediaWebPage, PeerChannel, WebPage
+from telethon.tl.types import Channel, Chat, Message, MessageMediaWebPage, PeerChannel, PeerChat, WebPage
 
 from .i18n import t
 
 from .config import settings
+from .db import PeerKind
 
 log = logging.getLogger("morning-news.telegram")
 
@@ -48,6 +49,26 @@ class Post:
     views: int | None = None
     forwards: int | None = None
     edited_at: datetime | None = None
+
+
+@dataclass
+class ChatMessage:
+    """A message of a group chat, as the Talks page needs it."""
+    id: int
+    posted_at: datetime
+    sender_id: int | None
+    text: str
+    reply_to: int | None = None   # id of the message this one answers
+    topic: int | None = None      # forum topic (thread) id
+    reactions: int = 0
+    bot: bool = False
+
+
+def chat_link(chat: dict[str, Any], message_id: int) -> str:
+    """Link to a chat message; old basic groups have none."""
+    if chat.get("peer_kind") == PeerKind.CHAT:
+        return ""
+    return post_link(chat, message_id)
 
 
 def _mask_phone(phone: str) -> str:
@@ -317,6 +338,104 @@ class TelegramService:
                 edited_at=main.edit_date,
             ))
         return posts
+
+    # ---------- group chats (Talks page) ----------
+
+    async def group_dialogs(self) -> list[dict[str, Any]]:
+        """Group chats of the account: supergroups and old basic groups, no broadcast channels."""
+        client = await self.authorized_client()
+        result = []
+        async for dialog in client.iter_dialogs():
+            entity = dialog.entity
+            if isinstance(entity, Channel) and not entity.broadcast:
+                kind = PeerKind.CHANNEL
+            elif isinstance(entity, Chat) and not getattr(entity, "deactivated", False):
+                kind = PeerKind.CHAT
+            else:
+                continue
+            result.append({
+                "peer_kind": kind,
+                "tg_id": entity.id,
+                "title": entity.title,
+                "username": getattr(entity, "username", None),
+            })
+        return result
+
+    async def resolve_chat(self, ref: str | None = None, tg_id: int | None = None,
+                           peer_kind: str | None = None) -> dict[str, Any]:
+        client = await self.authorized_client()
+        try:
+            if tg_id:
+                peer = PeerChat(int(tg_id)) if peer_kind == PeerKind.CHAT else PeerChannel(int(tg_id))
+                entity = await client.get_entity(peer)
+            else:
+                entity = await client.get_entity(self._normalize_ref(ref or ""))
+        except (ValueError, TypeError) as e:
+            raise TelegramError(t("tg.channel_not_found", error=e))
+        if isinstance(entity, Channel) and not entity.broadcast:
+            kind = PeerKind.CHANNEL
+        elif isinstance(entity, Chat):
+            kind = PeerKind.CHAT
+        else:
+            raise TelegramError(t("tg.not_group"))
+        return {
+            "peer_kind": kind,
+            "tg_id": entity.id,
+            "title": entity.title,
+            "username": getattr(entity, "username", None),
+            "avatar": await self._download_avatar(client, entity),
+        }
+
+    async def fetch_chat_messages(self, chat: dict[str, Any], since: datetime, until: datetime,
+                                  limit: int) -> list[ChatMessage]:
+        """Text messages of a group chat in the period, oldest first; at most `limit` newest ones."""
+        client = await self.authorized_client()
+        timeout_error = TelegramError(t("tg.timeout", title=chat.get("title") or chat["tg_id"]))
+        try:
+            if chat.get("peer_kind") == PeerKind.CHAT:
+                entity = await asyncio.wait_for(client.get_input_entity(PeerChat(chat["tg_id"])), settings.tg_timeout)
+            else:
+                entity = await asyncio.wait_for(self._input_entity(client, chat), settings.tg_timeout)
+        except TimeoutError:
+            raise timeout_error from None
+        except (ValueError, TypeError) as e:
+            raise TelegramError(t("tg.channel_not_found", error=e)) from e
+
+        result: list[ChatMessage] = []
+        messages = client.iter_messages(entity, limit=limit)
+        while True:
+            try:
+                msg = await asyncio.wait_for(anext(messages), settings.tg_timeout)
+            except StopAsyncIteration:
+                break
+            except TimeoutError:
+                log.warning("Telegram request timed out: chat %s", chat["tg_id"])
+                raise timeout_error from None
+            if msg.date < since:
+                break
+            if msg.date > until or msg.action is not None or not (msg.raw_text or "").strip():
+                continue
+            header = msg.reply_to
+            reply_to = topic = None
+            if header is not None:
+                reply_to = getattr(header, "reply_to_msg_id", None)
+                if getattr(header, "forum_topic", False):
+                    topic = getattr(header, "reply_to_top_id", None) or reply_to
+                    if reply_to == topic:
+                        reply_to = None  # a plain message of the topic, not an answer
+            reactions = getattr(msg, "reactions", None)
+            result.append(ChatMessage(
+                id=msg.id,
+                posted_at=msg.date,
+                sender_id=msg.sender_id,
+                text=msg.raw_text,
+                reply_to=reply_to,
+                topic=topic,
+                reactions=sum(r.count for r in reactions.results) if reactions and reactions.results else 0,
+                bot=bool(getattr(msg.sender, "bot", False) or msg.via_bot_id),
+            ))
+        result.reverse()
+        return result
 
     async def download_media(self, post: Post, target_dir: Path, url_prefix: str) -> list[dict[str, str]]:
         client = await self.authorized_client()

@@ -60,6 +60,13 @@ class Utility:
     ALL = (POWER, WATER)
 
 
+class PeerKind:
+    """Telegram peer type of a chat source: a supergroup (a "channel" in the API) or an old basic group."""
+    CHANNEL = "channel"
+    CHAT = "chat"
+    ALL = (CHANNEL, CHAT)
+
+
 class TrendQuery:
     """What a saved report in archive.trend_reports is."""
     WEEKLY = "weekly_shifts"  # digest of a period: the main shifts of the chosen days and their impact on IT
@@ -132,6 +139,29 @@ CREATE TABLE IF NOT EXISTS outage_channels (
     avatar     TEXT,
     created_at TEXT NOT NULL,
     UNIQUE(utility, tg_id)
+);
+
+-- Group chats of the Talks page: not news sources, they never reach the feed or the archive.
+CREATE TABLE IF NOT EXISTS chat_sources (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    peer_kind  TEXT NOT NULL,
+    tg_id      INTEGER NOT NULL,
+    username   TEXT,
+    title      TEXT NOT NULL,
+    avatar     TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE(peer_kind, tg_id)
+);
+
+-- "What people talk about" reports of the chats (JSON), newest kept.
+CREATE TABLE IF NOT EXISTS chat_reports (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    period_from TEXT NOT NULL,
+    period_to   TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    messages    INTEGER NOT NULL DEFAULT 0,
+    report      TEXT NOT NULL,
+    model       TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_digest_items_digest ON digest_items(digest_id, posted_at);

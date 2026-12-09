@@ -160,6 +160,7 @@ function showView(view, panel) {
   $$(".view").forEach(v => v.classList.toggle("hidden", v.id !== `view-${view}`));
   if (view === "settings") showPanel(panel || "telegram");
   else if (view === "outages") showOutageTab(panel || "dashboard");
+  else if (view === "chats") showChatsTab(panel || "report");
   else if (view === "digest") { history.replaceState(null, "", "#digest"); openDigestView(); }
   else history.replaceState(null, "", "#feed");
 }
@@ -1429,10 +1430,13 @@ async function addChannel(payload, button) {
 }
 
 let dialogsCache = [];
+let dialogsMode = "channels";  // "chats": group chats for the Talks page
 
-async function openDialogs(button) {
+async function openDialogs(button, mode = "channels") {
   await withBusy(button, async () => {
-    dialogsCache = await api("GET", "/api/telegram/dialogs");
+    dialogsMode = mode;
+    dialogsCache = await api("GET", mode === "chats" ? "/api/chats/dialogs" : "/api/telegram/dialogs");
+    $("#dialogs-title").textContent = t(mode === "chats" ? "chats.dialogs_title" : "dialogs.title");
     $("#dialogs-search").value = "";
     renderDialogs();
     $("#modal").classList.remove("hidden");
@@ -1451,12 +1455,15 @@ function renderDialogs() {
         <div class="sub">${esc(t(d.broadcast ? "dialogs.channel" : "dialogs.group"))}${d.username ? ` · @${esc(d.username)}` : ""}</div>
       </div>
       ${d.added ? `<span class="badge ok"><i data-lucide="check"></i>${esc(t("dialogs.added"))}</span>`
-                : `<button class="btn small" data-add="${d.tg_id}"><i data-lucide="plus"></i>${esc(t("common.add"))}</button>`}
+                : `<button class="btn small" data-add="${d.tg_id}" data-peer="${esc(d.peer_kind || "")}"><i data-lucide="plus"></i>${esc(t("common.add"))}</button>`}
     </div>`).join("") : `<div class="list-empty">${esc(t("dialogs.not_found"))}</div>`;
   $$("[data-add]", $("#dialogs-list")).forEach(el => el.onclick = async () => {
-    const ch = await addChannel({ tg_id: Number(el.dataset.add) }, el);
-    if (ch) {
-      dialogsCache.find(d => d.tg_id === Number(el.dataset.add)).added = true;
+    const d = items.find(x => x.tg_id === Number(el.dataset.add) && (x.peer_kind || "") === el.dataset.peer);
+    const added = dialogsMode === "chats"
+      ? await addChatSource({ tg_id: d.tg_id, peer_kind: d.peer_kind }, el)
+      : await addChannel({ tg_id: d.tg_id }, el);
+    if (added) {
+      d.added = true;
       renderDialogs();
     }
   });
@@ -1792,7 +1799,7 @@ const outage = { tab: "dashboard", report: null, timer: null };
 
 function showOutageTab(tab) {
   outage.tab = tab === "settings" ? "settings" : "dashboard";
-  $$(".subtab").forEach(b => b.classList.toggle("active", b.dataset.outageTab === outage.tab));
+  $$(".subtab", $("#view-outages")).forEach(b => b.classList.toggle("active", b.dataset.outageTab === outage.tab));
   $("#outage-dashboard").classList.toggle("hidden", outage.tab !== "dashboard");
   $("#outage-bar").classList.toggle("invisible", outage.tab !== "dashboard");
   $("#outage-settings").classList.toggle("hidden", outage.tab !== "settings");
@@ -2030,7 +2037,7 @@ async function saveOutageGroup(ev) {
 
 function bindOutages() {
   if (!$("#view-outages")) return;  // a page cached before the Outages tab existed
-  $$(".subtab").forEach(b => b.onclick = () => showOutageTab(b.dataset.outageTab));
+  $$(".subtab", $("#view-outages")).forEach(b => b.onclick = () => showOutageTab(b.dataset.outageTab));
   $("#btn-analyze").onclick = e => analyzeOutages(e.currentTarget);
   $("#outage-cards").onclick = e => { if (e.target.closest("[data-outage-goto]")) showOutageTab("settings"); };
   $$(".outage-channel-form").forEach(f => f.onsubmit = e => { e.preventDefault(); addOutageChannel(f); });
@@ -2040,6 +2047,182 @@ function bindOutages() {
   outage.timer = setInterval(() => {
     if (!$("#view-outages").classList.contains("hidden") && outage.tab === "dashboard" && !$("#btn-analyze").disabled) loadOutages();
   }, 60000);
+}
+
+
+/* ---------------- talks (group chats) ---------------- */
+
+const CHATS_POLL_MS = 2000;
+const CHATS_PERIODS = [0, 6, 12, 24, 72, 168];  // hours back; 0 = since the last report
+const CHAT_KIND_ICONS = {
+  news: "newspaper", rumor: "ear", alert: "triangle-alert", advice: "lightbulb",
+  opinion: "message-circle-more", question: "circle-help", complaint: "thumbs-down",
+};
+const CHAT_KIND_BADGE = { alert: "bad", rumor: "warn", advice: "ok" };
+const IMPORTANCE_MAX = 5;
+const talks = { tab: "report", data: null, timer: null, viewId: null, error: null };
+
+function showChatsTab(tab) {
+  talks.tab = tab === "settings" ? "settings" : "report";
+  $$(".subtab", $("#view-chats")).forEach(b => b.classList.toggle("active", b.dataset.chatsTab === talks.tab));
+  $("#chats-report").classList.toggle("hidden", talks.tab !== "report");
+  $("#chats-bar").classList.toggle("invisible", talks.tab !== "report");
+  $("#chats-settings").classList.toggle("hidden", talks.tab !== "settings");
+  history.replaceState(null, "", talks.tab === "settings" ? "#chats/settings" : "#chats");
+  if (talks.tab === "settings") loadChatSources();
+  else loadTalks();
+}
+
+function renderChatPeriods() {
+  const select = $("#chats-period");
+  const current = select.value;
+  const max = talks.data?.max_hours || 168;
+  select.innerHTML = CHATS_PERIODS.filter(h => h <= max).map(h =>
+    `<option value="${h}">${esc(h ? t("chats.period_hours", { n: h }) : t("chats.period_since_last"))}</option>`).join("");
+  if (current) select.value = current;
+}
+
+async function loadTalks(reportId = talks.viewId) {
+  clearTimeout(talks.timer);
+  try {
+    talks.data = await api("GET", reportId ? `/api/chats/reports/${reportId}` : "/api/chats");
+    talks.viewId = reportId || null;
+  } catch (e) {
+    talks.error = e.message;
+  }
+  renderTalks();
+  if (talks.data?.running && !$("#view-chats").classList.contains("hidden")) talks.timer = setTimeout(() => loadTalks(), CHATS_POLL_MS);
+}
+
+async function buildTalks() {
+  talks.error = null;
+  try {
+    const hours = Number($("#chats-period").value) || null;
+    talks.data = await api("POST", "/api/chats/build", { hours });
+    talks.viewId = null;
+  } catch (e) {
+    talks.error = e.message;
+  }
+  renderTalks();
+  if (talks.data?.running) {
+    clearTimeout(talks.timer);
+    talks.timer = setTimeout(() => loadTalks(null), CHATS_POLL_MS);
+  }
+}
+
+function fmtPeriod(from, to) {
+  const opts = { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" };
+  const f = new Date(from), e = new Date(to);
+  return `${f.toLocaleString(LOCALE, opts)} — ${e.toLocaleString(LOCALE, opts)}`;
+}
+
+function talkCard(x, n) {
+  const kindClass = CHAT_KIND_BADGE[x.kind] || "";
+  const heat = Array.from({ length: IMPORTANCE_MAX }, (_, i) => `<i data-lucide="flame" class="${i < x.importance ? "" : "off"}"></i>`).join("");
+  const badges = [
+    `<span class="badge ${kindClass}"><i data-lucide="${CHAT_KIND_ICONS[x.kind] || "message-circle"}"></i>${esc(t(`chats.kind.${x.kind}`))}</span>`,
+    x.novelty === "new" ? `<span class="badge accent"><i data-lucide="sparkle"></i>${esc(t("chats.new"))}</span>`
+      : `<span class="badge"><i data-lucide="repeat"></i>${esc(t("chats.ongoing"))}</span>`,
+    `<span class="talk-heat" title="${esc(t("chats.importance", { n: x.importance }))}">${heat}</span>`,
+  ];
+  const stats = [
+    x.messages ? `<span title="${esc(t("chats.stat_messages"))}"><i data-lucide="message-square"></i>${x.messages}</span>` : "",
+    x.people ? `<span title="${esc(t("chats.stat_people"))}"><i data-lucide="users-round"></i>${x.people}</span>` : "",
+    x.reactions ? `<span title="${esc(t("chats.stat_reactions"))}"><i data-lucide="heart"></i>${x.reactions}</span>` : "",
+    x.chats?.length ? `<span><i data-lucide="hash"></i>${esc(x.chats.join(", "))}</span>` : "",
+    x.first ? `<span><i data-lucide="clock"></i>${esc(x.first === x.last ? fmtWhen(x.first) : fmtRange(x.first, x.last))}</span>` : "",
+  ].filter(Boolean).join("");
+  const links = (x.links || []).map(l =>
+    `<a href="${esc(l.link)}" target="_blank" rel="noopener" title="${esc(l.title)}"><i data-lucide="external-link"></i>${esc(l.chat)}</a>`).join("");
+  return `<section class="talk kind-${esc(x.kind)}">
+    <h4><span class="weekly-n">${n}</span><span>${esc(x.title)}</span></h4>
+    <div class="talk-badges">${badges.join("")}</div>
+    ${x.summary ? `<p class="talk-summary">${esc(x.summary)}</p>` : ""}
+    ${x.why ? `<div class="talk-why"><i data-lucide="user-round"></i><span>${esc(x.why)}</span></div>` : ""}
+    ${stats ? `<div class="talk-stats">${stats}</div>` : ""}
+    ${links ? `<div class="talk-links">${links}</div>` : ""}
+  </section>`;
+}
+
+function renderTalks() {
+  const d = talks.data;
+  const parts = [];
+  renderChatPeriods();
+  $("#btn-chats-build").disabled = Boolean(d?.running);
+  if (d && !d.sources) {
+    parts.push(`<div class="card"><p class="muted">${esc(t("chats.no_sources"))}</p>
+      <button class="btn small" data-chats-goto="settings"><i data-lucide="settings-2"></i>${esc(t("chats.go_settings"))}</button></div>`);
+  }
+  if (d?.running) {
+    parts.push(`<div class="callout"><i data-lucide="loader-circle" class="spin"></i><div>
+      <b>${esc(t(`chats.phase.${d.phase || "reading"}`, { done: d.done, total: d.total }))}</b>
+      <div class="muted">${esc(t("chats.building_hint"))}</div></div></div>`);
+  }
+  const error = talks.error || (!d?.running && !talks.viewId ? d?.error : null);
+  if (error) parts.push(`<div class="callout bad"><i data-lucide="circle-alert"></i><p>${esc(error)}</p></div>`);
+  const r = d?.report;
+  if (r) {
+    const saved = d.saved || [];
+    const select = saved.length > 1 ? `<select id="chats-saved">${saved.map(s =>
+      `<option value="${s.id}"${s.id === r.id ? " selected" : ""}>${esc(fmtPeriod(s.period_from, s.period_to))} · ${esc(t("chats.saved_topics", { n: s.topics }))}</option>`).join("")}</select>` : "";
+    const meta = t("chats.meta", { period: fmtPeriod(r.period_from, r.period_to), messages: r.messages, useful: r.useful, chats: r.chats.length });
+    const failed = r.chats.filter(c => c.error);
+    parts.push(`<div class="card">
+      <div class="talks-meta"><span class="muted">${esc(meta)}</span>${select}</div>
+      ${r.mood ? `<p class="talks-mood"><i data-lucide="thermometer"></i><span><b>${esc(t("chats.mood"))}:</b> ${esc(r.mood)}</span></p>` : ""}
+      ${r.topics.map((x, n) => talkCard(x, n + 1)).join("")}
+      ${failed.length ? `<div class="talks-errors">${failed.map(c => `<div>${esc(c.title)}: ${esc(c.error)}</div>`).join("")}</div>` : ""}
+    </div>`);
+  } else if (d?.sources && !d.running && !error) {
+    parts.push(`<div class="card"><p class="muted">${esc(t("chats.never"))}</p></div>`);
+  }
+  $("#chats-report").innerHTML = parts.join("");
+  icons();
+}
+
+async function loadChatSources() {
+  let sources;
+  try { sources = await api("GET", "/api/chats/sources"); }
+  catch (e) { toast(e.message, "error"); return; }
+  $("#chats-sources").innerHTML = sources.length ? sources.map(c => `
+    <div class="list-item">
+      ${avatar(c.avatar, c.title)}
+      <div class="grow">
+        <div class="title">${esc(c.title)}</div>
+        <div class="sub">${c.username ? `@${esc(c.username)}` : esc(t("channels.private"))}</div>
+      </div>
+      <button class="icon-btn danger" data-chat-del="${c.id}" title="${esc(t("common.delete"))}"><i data-lucide="trash-2"></i></button>
+    </div>`).join("")
+    : `<div class="list-empty"><i data-lucide="messages-square"></i>${esc(t("chats.sources_empty"))}</div>`;
+  $$("[data-chat-del]", $("#chats-sources")).forEach(el => el.onclick = () => withBusy(el, async () => {
+    if (!confirm(t("chats.delete_confirm"))) return;
+    await api("DELETE", `/api/chats/sources/${el.dataset.chatDel}`);
+    loadChatSources();
+  }));
+  icons();
+}
+
+async function addChatSource(payload, button) {
+  return withBusy(button, async () => {
+    const chat = await api("POST", "/api/chats/sources", payload);
+    toast(t("chats.added", { title: chat.title }), "success");
+    if (talks.tab === "settings") loadChatSources();
+    return chat;
+  });
+}
+
+function bindChats() {
+  $$(".subtab", $("#view-chats")).forEach(b => b.onclick = () => showChatsTab(b.dataset.chatsTab));
+  $("#btn-chats-build").onclick = buildTalks;
+  $("#btn-chats-dialogs").onclick = e => openDialogs(e.currentTarget, "chats");
+  $("#chats-source-form").onsubmit = async e => {
+    e.preventDefault();
+    const input = $("#chats-source-input");
+    if (!input.value.trim()) return;
+    if (await addChatSource({ ref: input.value }, $("button[type=submit]", e.target))) input.value = "";
+  };
+  $("#chats-report").onclick = e => { if (e.target.closest("[data-chats-goto]")) showChatsTab("settings"); };
+  $("#chats-report").onchange = e => { if (e.target.id === "chats-saved") loadTalks(Number(e.target.value)); };
 }
 
 /* ---------------- init ---------------- */
@@ -2063,7 +2246,7 @@ function bind() {
     if (!input.value.trim()) return;
     if (await addChannel({ ref: input.value }, $("button[type=submit]", e.target))) input.value = "";
   };
-  $("#btn-dialogs").onclick = e => openDialogs(e.currentTarget);
+  $("#btn-dialogs").onclick = e => openDialogs(e.currentTarget, "channels");
   $("#dialogs-search").oninput = renderDialogs;
   $("#modal").onclick = e => { if (e.target.id === "modal" || e.target.closest("[data-close]")) $("#modal").classList.add("hidden"); };
 
@@ -2197,11 +2380,12 @@ async function init() {
   bindSeen();
   bind();
   bindOutages();
+  bindChats();
   bindDigestView();
   bindQuiz();
   icons();
   const [view, panel] = location.hash.replace("#", "").split("/");
-  showView(["settings", "outages", "digest"].includes(view) ? view : "feed", panel);
+  showView(["settings", "outages", "chats", "digest"].includes(view) ? view : "feed", panel);
   const s = await refreshStatus();
   try {
     await resendPendingSeen();
