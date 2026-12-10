@@ -62,7 +62,7 @@ docker compose up -d --build
 ## Morning run on unlock (macOS)
 
 In the morning, as soon as you open and unlock the Mac, the chosen steps run one after another, each after the previous
-one is finished: Feed **Get news**, the Digest of a period (yesterday, the last 3/7/30 days, this or last week), Outages
+one is finished: Feed **Get news**, the Digest of a period (yesterday, from yesterday to now, the last 3/7/30 days, this or last week), Outages
 **Analyze** and Talks **Build**. Which ones run and the digest's period are set in **Settings → Morning run**
 (by default all but the digest). The Mac doesn't lock or go to sleep while it runs
 (closing the lid still puts it to sleep).

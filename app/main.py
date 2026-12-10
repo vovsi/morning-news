@@ -194,7 +194,7 @@ class MorningSettingsIn(BaseModel):
     time: str
     # Steps to run: digest (the feed), weekly (the digest of a period), outages, chats. Empty = kept.
     steps: list[str] | None = None
-    # Period of the weekly step: yesterday, 3d, 7d, 30d (full days up to yesterday), this_week, last_week. Empty = kept.
+    # Period of the weekly step: yesterday, since_yesterday (up to now), 3d, 7d, 30d (full days up to yesterday), this_week, last_week. Empty = kept.
     weekly_period: str | None = None
 
 

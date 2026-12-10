@@ -287,6 +287,7 @@ def test_no_steps_and_unknown_ones_are_refused():
 
 @pytest.mark.parametrize("period, expected", [
     (WeeklyPeriod.YESTERDAY, (date(2026, 12, 9), date(2026, 12, 9))),
+    (WeeklyPeriod.SINCE_YESTERDAY, (date(2026, 12, 9), date(2026, 12, 10))),
     (WeeklyPeriod.DAYS_7, (date(2026, 12, 3), date(2026, 12, 9))),
     (WeeklyPeriod.THIS_WEEK, (date(2026, 12, 7), date(2026, 12, 10))),
     (WeeklyPeriod.LAST_WEEK, (date(2026, 11, 30), date(2026, 12, 6))),

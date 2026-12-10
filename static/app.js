@@ -1836,7 +1836,7 @@ async function renderLLM() {
 
 const MORNING_STEP_ICONS = { digest: "newspaper", weekly: "calendar-range", outages: "zap", chats: "messages-square" };
 const MORNING_STEPS = ["digest", "weekly", "outages", "chats"];
-const MORNING_PERIODS = ["yesterday", "3d", "7d", "30d", "this_week", "last_week"];
+const MORNING_PERIODS = ["yesterday", "since_yesterday", "3d", "7d", "30d", "this_week", "last_week"];
 const morningUi = { timer: null };
 
 const timeOf = iso => (iso ? new Date(iso).toLocaleTimeString(LANG, { hour: "2-digit", minute: "2-digit" }) : "");

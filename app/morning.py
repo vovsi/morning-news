@@ -47,12 +47,13 @@ class Step:
 class WeeklyPeriod:
     """Period of the morning digest; N days are full days up to yesterday."""
     YESTERDAY = "yesterday"
+    SINCE_YESTERDAY = "since_yesterday"  # yesterday and today up to now
     DAYS_3 = "3d"
     DAYS_7 = "7d"
     DAYS_30 = "30d"
     THIS_WEEK = "this_week"  # Monday to today
     LAST_WEEK = "last_week"  # Monday to Sunday of the previous week
-    ALL = (YESTERDAY, DAYS_3, DAYS_7, DAYS_30, THIS_WEEK, LAST_WEEK)
+    ALL = (YESTERDAY, SINCE_YESTERDAY, DAYS_3, DAYS_7, DAYS_30, THIS_WEEK, LAST_WEEK)
     DEFAULT = DAYS_7
 
 
@@ -129,6 +130,8 @@ def period_dates(period: str, today: date) -> tuple[date, date]:
     """First and last day (inclusive) of the morning digest's period."""
     if period in DAYS_BACK:
         return today - timedelta(days=DAYS_BACK[period]), today - timedelta(days=1)
+    if period == WeeklyPeriod.SINCE_YESTERDAY:
+        return today - timedelta(days=1), today
     monday = today - timedelta(days=today.weekday())
     if period == WeeklyPeriod.LAST_WEEK:
         return monday - timedelta(days=7), monday - timedelta(days=1)
