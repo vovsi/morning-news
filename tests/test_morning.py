@@ -2,7 +2,7 @@
 import asyncio
 import json
 from dataclasses import replace
-from datetime import datetime
+from datetime import date, datetime
 
 import httpx
 import pytest
@@ -12,7 +12,7 @@ from app.config import settings
 from app.db import ChannelState, DigestStatus, MorningEnabled, PeerKind, SettingKey
 from app.digest import Phase, Progress
 from app.i18n import Lang, set_lang
-from app.morning import MorningRunner, RunStatus, StartResult, StepProgress, StepStatus
+from app.morning import MorningRunner, RunStatus, StartResult, Step, StepProgress, StepStatus, WeeklyPeriod
 from app.telegram import TelegramError
 
 MORNING = datetime(2026, 12, 10, 7, 30, tzinfo=settings.timezone)
@@ -71,6 +71,24 @@ class FakeChats:
         self.log.append("chats")
 
 
+class FakeWeekly:
+    def __init__(self, log: list, error: str | None = None, nothing_new: bool = False):
+        self.log = log
+        self.running = False
+        self.error, self.nothing_new = error, nothing_new
+        self.period = None
+
+    def state(self):
+        return {
+            "running": self.running, "loading": False, "missing": 0, "done": 0, "total": 0,
+            "error": self.error, "nothing_new": self.nothing_new,
+        }
+
+    async def start(self, date_from, date_to):
+        self.log.append("weekly")
+        self.period = (date_from, date_to)
+
+
 @pytest.fixture(autouse=True)
 def database(monkeypatch):
     set_lang(Lang.RU)
@@ -86,9 +104,9 @@ def database(monkeypatch):
     db.close()
 
 
-def runner(log=None, telegram=None) -> MorningRunner:
+def runner(log=None, telegram=None, weekly=None) -> MorningRunner:
     log = [] if log is None else log
-    return MorningRunner(FakeDigest(log), FakeChats(log), telegram or FakeTelegram(), FakeLLM())
+    return MorningRunner(FakeDigest(log), weekly or FakeWeekly(log), FakeChats(log), telegram or FakeTelegram(), FakeLLM())
 
 
 def test_off_by_default_until_turned_on():
@@ -205,7 +223,9 @@ def test_chats_with_nothing_new_are_done_not_failed():
         (PeerKind.CHANNEL, 2, "Town", db.now_iso()),
     )
     log: list = []
-    r = MorningRunner(FakeDigest(log), FakeChats(log, "no new messages", nothing_new=True), FakeTelegram(), FakeLLM())
+    r = MorningRunner(
+        FakeDigest(log), FakeWeekly(log), FakeChats(log, "no new messages", nothing_new=True), FakeTelegram(), FakeLLM(),
+    )
 
     async def run():
         await r.start()
@@ -215,3 +235,61 @@ def test_chats_with_nothing_new_are_done_not_failed():
     chats = next(s for s in r.progress.steps if s.name == "chats")
     assert (chats.status, chats.note, chats.error) == (StepStatus.DONE, "no new messages", None)
     assert r.progress.status == RunStatus.DONE
+
+
+def _channel():
+    db.execute(
+        "INSERT INTO channels(tg_id, title, enabled, created_at) VALUES(?, ?, ?, ?)",
+        (1, "News", ChannelState.ENABLED, db.now_iso()),
+    )
+
+
+def test_only_the_chosen_steps_run_with_the_digest_period():
+    _channel()
+    morning.save_settings(True, "07:00", [Step.WEEKLY, Step.DIGEST], WeeklyPeriod.DAYS_3)
+    log: list = []
+    weekly = FakeWeekly(log)
+    r = runner(log, weekly=weekly)
+
+    async def run():
+        await r.start()
+        await r._task
+
+    asyncio.run(run())
+    assert log == ["digest", "weekly"]
+    assert [s.name for s in r.progress.steps] == [Step.DIGEST, Step.WEEKLY]
+    assert weekly.period == (date(2026, 12, 7), date(2026, 12, 9))
+    assert r.state()["selected_steps"] == [Step.DIGEST, Step.WEEKLY]
+    assert r.state()["weekly_period"] == WeeklyPeriod.DAYS_3
+
+
+def test_digest_with_no_news_is_done_not_failed():
+    _channel()
+    morning.save_settings(True, "07:00", [Step.WEEKLY])
+    r = runner(weekly=FakeWeekly([], "no news", nothing_new=True))
+
+    async def run():
+        await r.start()
+        await r._task
+
+    asyncio.run(run())
+    assert (r.progress.steps[0].status, r.progress.steps[0].note) == (StepStatus.DONE, "no news")
+
+
+def test_no_steps_and_unknown_ones_are_refused():
+    for steps in ([], ["news"]):
+        with pytest.raises(ValueError):
+            morning.save_settings(True, "07:00", steps)
+    with pytest.raises(ValueError):
+        morning.save_settings(True, "07:00", None, "decade")
+    assert morning.selected_steps() == list(Step.DEFAULT)
+
+
+@pytest.mark.parametrize("period, expected", [
+    (WeeklyPeriod.YESTERDAY, (date(2026, 12, 9), date(2026, 12, 9))),
+    (WeeklyPeriod.DAYS_7, (date(2026, 12, 3), date(2026, 12, 9))),
+    (WeeklyPeriod.THIS_WEEK, (date(2026, 12, 7), date(2026, 12, 10))),
+    (WeeklyPeriod.LAST_WEEK, (date(2026, 11, 30), date(2026, 12, 6))),
+])
+def test_digest_period_dates(period, expected):
+    assert morning.period_dates(period, date(2026, 12, 10)) == expected

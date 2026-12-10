@@ -1,4 +1,5 @@
-"""Morning run: "Get news", outages "Analyze" and talks "Build" one after another, once a day.
+"""Morning run: the chosen steps one after another, once a day — feed "Get news", the digest of a period,
+outages "Analyze" and talks "Build".
 
 Started by the Mac agent (mac/) when the Mac is unlocked in the morning. While it runs, a short
 progress file (data/morning_progress.json) is rewritten every second for other apps to show.
@@ -9,17 +10,17 @@ import logging
 import os
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, time as dtime
+from datetime import date, datetime, time as dtime, timedelta
 from typing import Any
 
 import httpx
 
-from . import db, outages
+from . import db, outages, weekly
 from .config import settings
 from .chats import Phase as ChatsPhase
 from .db import ChannelState, DigestStatus, MorningEnabled, SettingKey
 from .digest import Phase as DigestPhase
-from .i18n import get_lang, set_lang
+from .i18n import get_lang, set_lang, t
 from .llm import LLMError
 from .profile import address
 from .telegram import TelegramError
@@ -35,10 +36,32 @@ WEBHOOK_TIMEOUT = 3.0
 
 
 class Step:
-    DIGEST = "digest"
+    DIGEST = "digest"    # the feed: news since the last fetch
+    WEEKLY = "weekly"    # the digest of a period (WeeklyPeriod)
     OUTAGES = "outages"
     CHATS = "chats"
-    ALL = (DIGEST, OUTAGES, CHATS)
+    ALL = (DIGEST, WEEKLY, OUTAGES, CHATS)  # the order they run in
+    DEFAULT = (DIGEST, OUTAGES, CHATS)
+
+
+class WeeklyPeriod:
+    """Period of the morning digest; N days are full days up to yesterday."""
+    YESTERDAY = "yesterday"
+    DAYS_3 = "3d"
+    DAYS_7 = "7d"
+    DAYS_30 = "30d"
+    THIS_WEEK = "this_week"  # Monday to today
+    LAST_WEEK = "last_week"  # Monday to Sunday of the previous week
+    ALL = (YESTERDAY, DAYS_3, DAYS_7, DAYS_30, THIS_WEEK, LAST_WEEK)
+    DEFAULT = DAYS_7
+
+
+DAYS_BACK = {WeeklyPeriod.YESTERDAY: 1, WeeklyPeriod.DAYS_3: 3, WeeklyPeriod.DAYS_7: 7, WeeklyPeriod.DAYS_30: 30}
+
+
+class WeeklyPhase:
+    LOADING = "loading"    # reading the channels for days missing in the archive
+    BUILDING = "building"  # the AI work
 
 
 class StepStatus:
@@ -62,6 +85,7 @@ class StartResult:
     RUNNING = "running"        # already running
     DONE_TODAY = "done_today"  # already ran today
     TOO_EARLY = "too_early"    # before MORNING_FROM
+    NO_STEPS = "no_steps"      # no step chosen
     NOT_READY = "not_ready"    # Telegram or LM Studio is not reachable yet (right after wake): try again later
 
 
@@ -89,15 +113,54 @@ def start_time() -> dtime:
         return settings.morning_from
 
 
-def save_settings(is_enabled: bool, at: str) -> None:
-    """`at` is HH:MM. The current UI language is kept: the morning run's AI answers in it."""
+def selected_steps() -> list[str]:
+    """The chosen steps in the order they run."""
+    value = db.get_setting(SettingKey.MORNING_STEPS)
+    chosen = Step.DEFAULT if value is None else value.split(",")
+    return [name for name in Step.ALL if name in chosen]
+
+
+def weekly_period() -> str:
+    value = db.get_setting(SettingKey.MORNING_WEEKLY_PERIOD)
+    return value if value in WeeklyPeriod.ALL else WeeklyPeriod.DEFAULT
+
+
+def period_dates(period: str, today: date) -> tuple[date, date]:
+    """First and last day (inclusive) of the morning digest's period."""
+    if period in DAYS_BACK:
+        return today - timedelta(days=DAYS_BACK[period]), today - timedelta(days=1)
+    monday = today - timedelta(days=today.weekday())
+    if period == WeeklyPeriod.LAST_WEEK:
+        return monday - timedelta(days=7), monday - timedelta(days=1)
+    return monday, today
+
+
+def save_settings(
+    is_enabled: bool, at: str, steps: list[str] | None = None, period: str | None = None,
+) -> None:
+    """`at` is HH:MM; `steps` and `period` unset = kept. The current UI language is kept: the AI answers in it.
+
+    ValueError with a message for the user on bad input; nothing is saved then.
+    """
     try:
         value = dtime.fromisoformat(at)
     except ValueError as e:
-        raise ValueError(f"bad time: {at}") from e
+        raise ValueError(t("morning.bad_time")) from e
+    if steps is not None:
+        unknown = [name for name in steps if name not in Step.ALL]
+        if unknown:
+            raise ValueError(t("morning.bad_step", name=unknown[0]))
+        if not steps:
+            raise ValueError(t("morning.no_steps"))
+    if period is not None and period not in WeeklyPeriod.ALL:
+        raise ValueError(t("morning.bad_period", name=period))
     db.set_setting(SettingKey.MORNING_ENABLED, MorningEnabled.ON if is_enabled else None)
     db.set_setting(SettingKey.MORNING_FROM, value.strftime("%H:%M"))
     db.set_setting(SettingKey.MORNING_LANG, get_lang())
+    if steps is not None:
+        db.set_setting(SettingKey.MORNING_STEPS, ",".join(name for name in Step.ALL if name in steps))
+    if period is not None:
+        db.set_setting(SettingKey.MORNING_WEEKLY_PERIOD, period)
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -215,8 +278,9 @@ def write_progress(snapshot: dict[str, Any]) -> None:
 
 
 class MorningRunner:
-    def __init__(self, digest_runner, chats_runner, telegram, llm) -> None:
+    def __init__(self, digest_runner, weekly_runner, chats_runner, telegram, llm) -> None:
         self.digest = digest_runner
+        self.weekly = weekly_runner
         self.chats = chats_runner
         self.telegram = telegram
         self.llm = llm
@@ -234,6 +298,8 @@ class MorningRunner:
             **self.progress.snapshot(),
             "enabled": enabled(),
             "time": start_time().strftime("%H:%M"),
+            "selected_steps": selected_steps(),
+            "weekly_period": weekly_period(),
             "last_run_day": db.get_setting(SettingKey.MORNING_LAST_RUN),
             "agent_seen_at": _iso(self.agent_seen_at),
         }
@@ -259,8 +325,11 @@ class MorningRunner:
             await self.llm.models()
         except (TelegramError, LLMError) as e:
             return StartResult.NOT_READY, str(e)
+        steps = selected_steps()
+        if not steps:
+            return StartResult.NO_STEPS, None
         self.progress = MorningProgress(
-            status=RunStatus.RUNNING, started_at=now, steps=[StepProgress(name) for name in Step.ALL],
+            status=RunStatus.RUNNING, started_at=now, steps=[StepProgress(name) for name in steps],
         )
         write_progress(self.progress.snapshot())
         # The task inherits the request's language (context variable): the AI answers in it.
@@ -273,7 +342,9 @@ class MorningRunner:
             self._task.cancel()
 
     async def _run(self) -> None:
-        jobs = {Step.DIGEST: self._digest, Step.OUTAGES: self._outages, Step.CHATS: self._chats}
+        jobs = {
+            Step.DIGEST: self._digest, Step.WEEKLY: self._weekly, Step.OUTAGES: self._outages, Step.CHATS: self._chats,
+        }
         writer = asyncio.create_task(self._write_loop())
         try:
             for step in self.progress.steps:
@@ -337,6 +408,26 @@ class MorningRunner:
             await asyncio.sleep(POLL_SECONDS)
         if snap["status"] != DigestStatus.DONE:
             raise RuntimeError(snap["error"] or snap["status"])
+
+    async def _weekly(self, step: StepProgress) -> None:
+        if not db.query_one("SELECT id FROM channels WHERE enabled = ? LIMIT 1", (ChannelState.ENABLED,)):
+            raise SkipStep()
+        if not self.weekly.running:  # else a digest started by hand is waited for
+            await self.weekly.start(*period_dates(weekly_period(), local_now().date()))
+        while True:
+            state = self.weekly.state()
+            if not state["running"]:
+                break
+            if state["loading"]:
+                step.update(WeeklyPhase.LOADING, state["missing"], 0, 0)
+            else:
+                total, done = state["total"], state["done"]
+                step.update(WeeklyPhase.BUILDING, total, done, READ_SHARE + (1 - READ_SHARE) * (done / total if total else 0))
+            await asyncio.sleep(POLL_SECONDS)
+        if state.get("nothing_new"):
+            raise NothingNew(state["error"])
+        if state["error"]:
+            raise RuntimeError(state["error"])
 
     async def _outages(self, step: StepProgress) -> None:
         if not address() or not db.query_one("SELECT id FROM outage_channels LIMIT 1"):

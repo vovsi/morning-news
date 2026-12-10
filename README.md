@@ -61,8 +61,10 @@ docker compose up -d --build
 
 ## Morning run on unlock (macOS)
 
-In the morning, as soon as you open and unlock the Mac, **Get news**, Outages **Analyze** and Talks **Build** run
-one after another, each after the previous one is finished. The Mac doesn't lock or go to sleep while it runs
+In the morning, as soon as you open and unlock the Mac, the chosen steps run one after another, each after the previous
+one is finished: Feed **Get news**, the Digest of a period (yesterday, the last 3/7/30 days, this or last week), Outages
+**Analyze** and Talks **Build**. Which ones run and the digest's period are set in **Settings → Morning run**
+(by default all but the digest). The Mac doesn't lock or go to sleep while it runs
 (closing the lid still puts it to sleep).
 
 How to turn it on:
@@ -89,7 +91,7 @@ within 5 minutes. **Run now** starts it at once. Docker and LM Studio must be ru
   unlock, on wake and every 5 minutes while unlocked. The site decides whether to run. Right after wake, while Telegram or
   LM Studio is not back yet, the agent tries again every 30 s.
 - While the run goes on, the agent holds “no display sleep / no idle sleep”; after it ends the Mac sleeps and locks as usual.
-- A step with nothing set up (no outage channels, no chats) is skipped; a failed step doesn't stop the next ones.
+- A step with nothing set up (no channels, no outage channels, no chats) is skipped; a failed step doesn't stop the next ones.
 - The AI answers in the UI language that was on when the settings were saved.
 - Agent log: `~/Library/Logs/morning-news-agent.log`. To remove it: `./mac/uninstall.sh`.
 
@@ -103,8 +105,8 @@ While it runs, `data/morning_progress.json` is rewritten every second (atomicall
 | `started_at`, `finished_at`, `updated_at` | local time, ISO 8601 |
 | `elapsed_sec` | seconds since the start |
 | `percent` | the whole run, 0–100 |
-| `step`, `step_number`, `steps_total`, `phase` | the running step: `digest`, `outages`, `chats` |
-| `total`, `processed` | units of the running step: news to filter (while reading Telegram: channels), chat parts for the AI |
+| `step`, `step_number`, `steps_total`, `phase` | the running step: `digest` (the feed), `weekly` (the digest of a period), `outages`, `chats`; only the chosen ones |
+| `total`, `processed` | units of the running step: news to filter (while reading Telegram: channels), digest parts or chat parts for the AI |
 | `speed_per_min`, `eta_sec` | of the running step, within its current phase |
 | `news` | `collected`, `duplicates`, `shown` (in the feed), `hidden` |
 | `steps` | every step: `name`, `status` (`pending`, `running`, `done`, `failed`, `skipped`), counters, times, `error`, `note` (a done step that found nothing new) |

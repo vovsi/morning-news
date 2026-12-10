@@ -298,4 +298,16 @@ MESSAGES: dict[str, dict[str, str]] = {
         Lang.EN: "Enter the time as HH:MM",
         Lang.RU: "Укажите время в формате ЧЧ:ММ",
     },
+    "morning.no_steps": {
+        Lang.EN: "Choose at least one step",
+        Lang.RU: "Выберите хотя бы один шаг",
+    },
+    "morning.bad_step": {
+        Lang.EN: "Unknown step: {name}",
+        Lang.RU: "Неизвестный шаг: {name}",
+    },
+    "morning.bad_period": {
+        Lang.EN: "Unknown digest period: {name}",
+        Lang.RU: "Неизвестный период дайджеста: {name}",
+    },
 }

@@ -34,7 +34,7 @@ llm = LLMService()
 runner = DigestRunner(telegram, llm)
 weekly_runner = weekly.WeeklyRunner(llm, telegram)
 chats_runner = chats.ChatsRunner(llm, telegram)
-morning_runner = morning.MorningRunner(runner, chats_runner, telegram, llm)
+morning_runner = morning.MorningRunner(runner, weekly_runner, chats_runner, telegram, llm)
 
 
 @asynccontextmanager
@@ -192,6 +192,10 @@ class MorningSettingsIn(BaseModel):
     enabled: bool
     # Local time HH:MM: the run starts on the first unlock of the Mac after it.
     time: str
+    # Steps to run: digest (the feed), weekly (the digest of a period), outages, chats. Empty = kept.
+    steps: list[str] | None = None
+    # Period of the weekly step: yesterday, 3d, 7d, 30d (full days up to yesterday), this_week, last_week. Empty = kept.
+    weekly_period: str | None = None
 
 
 class MorningRunIn(BaseModel):
@@ -870,21 +874,21 @@ async def morning_get():
     return morning_runner.state()
 
 
-@app.put("/api/morning/settings", summary="Turn the morning run on or off and set its time")
+@app.put("/api/morning/settings", summary="Turn the morning run on or off, set its time, steps and digest period")
 async def morning_settings(body: MorningSettingsIn):
     try:
-        morning.save_settings(body.enabled, body.time)
-    except ValueError:
-        raise HTTPException(400, t("morning.bad_time"))
+        morning.save_settings(body.enabled, body.time, body.steps, body.weekly_period)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     return morning_runner.state()
 
 
 @app.post(
     "/api/morning/run",
-    summary="Start the morning run: news, outages, talks one after another (the Mac agent calls it on unlock)",
+    summary="Start the morning run: the chosen steps one after another (the Mac agent calls it on unlock)",
 )
 async def morning_run(body: MorningRunIn):
-    """`result`: started, running, disabled, done_today, too_early or not_ready (Telegram / LM Studio not back yet)."""
+    """`result`: started, running, disabled, done_today, too_early, no_steps or not_ready (Telegram / LM Studio not back yet)."""
     result, detail = await morning_runner.start(body.force)
     return {"result": result, "detail": detail, **morning_runner.state()}
 

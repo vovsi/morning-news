@@ -33,6 +33,10 @@ class WeeklyError(Exception):
     pass
 
 
+class WeeklyNothingNew(WeeklyError):
+    """No news or nothing significant for the period: not a failure."""
+
+
 def week_bounds(now: datetime | None = None) -> tuple[date, date]:
     """Monday of the current week in the app's timezone, and today: the default period."""
     today = (now or datetime.now(settings.timezone)).date()
@@ -158,6 +162,7 @@ class WeeklyRunner:
         self.done = 0
         self.total = 0
         self.error: str | None = None
+        self.nothing_new = False  # the last build ended with nothing to report (the reason is in `error`)
         self.date_from: date | None = None
         self.date_to: date | None = None
         self._task: asyncio.Task | None = None
@@ -165,7 +170,7 @@ class WeeklyRunner:
     def state(self) -> dict[str, Any]:
         return {
             "running": self.running, "done": self.done, "total": self.total, "error": self.error,
-            "loading": self.loading, "missing": self.missing,
+            "nothing_new": self.nothing_new, "loading": self.loading, "missing": self.missing,
             "building": {"date_from": self.date_from.isoformat(), "date_to": self.date_to.isoformat()}
             if self.date_from and self.date_to else None,
         }
@@ -181,7 +186,7 @@ class WeeklyRunner:
         if missing:
             await self.telegram.authorized_client()  # fail fast: the missing days come from Telegram
         self.running, self.loading, self.missing = True, bool(missing), len(missing)
-        self.done, self.total, self.error = 0, 0, None
+        self.done, self.total, self.error, self.nothing_new = 0, 0, None, False
         self.date_from, self.date_to = date_from, date_to
         # The task inherits the request's language (context variable).
         self._task = asyncio.create_task(self._run(date_from, date_to, missing))
@@ -221,7 +226,7 @@ class WeeklyRunner:
             since, until = period_bounds(date_from, date_to)
             entries = _entries(since, until)
             if not entries:
-                raise WeeklyError(t("weekly.no_news"))
+                raise WeeklyNothingNew(t("weekly.no_news"))
             parts = _parts(entries, settings.weekly_part_chars)
             news_count = len(entries)
             self.total = len(parts) + 1
@@ -237,7 +242,7 @@ class WeeklyRunner:
 
             notes = [n for n in await asyncio.gather(*(notes_of(part) for part in parts)) if n]
             if not notes:
-                raise WeeklyError(t("weekly.no_events"))
+                raise WeeklyNothingNew(t("weekly.no_events"))
             result = await self._shifts(notes, slots, profile)
             self.done += 1
             report = {"lang": get_lang(), **result}
@@ -248,6 +253,8 @@ class WeeklyRunner:
                  json.dumps(report, ensure_ascii=False), await self.llm.current_model(),
                  int(datetime.now().timestamp())),
             )
+        except WeeklyNothingNew as e:
+            self.error, self.nothing_new = str(e), True
         except (LLMError, WeeklyError, TelegramError) as e:
             self.error = str(e)
         except Exception as e:  # noqa: BLE001 — the UI must learn that the run is over
@@ -278,4 +285,4 @@ class WeeklyRunner:
 
                 notes = [n for n in await asyncio.gather(*(condense(part) for part in parts)) if n]
                 if not notes:
-                    raise WeeklyError(t("weekly.no_events"))
+                    raise WeeklyNothingNew(t("weekly.no_events"))

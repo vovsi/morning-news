@@ -627,3 +627,7 @@ a.m.is-video { display: block; position: relative; cursor: pointer; }
 .morning-step.failed svg { color: var(--danger, #d33); }
 .morning-step.pending, .morning-step.skipped { opacity: .6; }
 .morning-error { flex-basis: 100%; padding-left: 24px; font-size: 13px; }
+.morning-choices { display: flex; flex-direction: column; gap: 10px; }
+.morning-choice { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 40px; }
+.morning-choice .switch svg { width: 16px; height: 16px; color: var(--muted, inherit); }
+.morning-choice .select-wrap select { min-width: 190px; }

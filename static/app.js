@@ -1834,7 +1834,9 @@ async function renderLLM() {
 
 /* ---------------- settings: morning run ---------------- */
 
-const MORNING_STEP_ICONS = { digest: "newspaper", outages: "zap", chats: "messages-square" };
+const MORNING_STEP_ICONS = { digest: "newspaper", weekly: "calendar-range", outages: "zap", chats: "messages-square" };
+const MORNING_STEPS = ["digest", "weekly", "outages", "chats"];
+const MORNING_PERIODS = ["yesterday", "3d", "7d", "30d", "this_week", "last_week"];
 const morningUi = { timer: null };
 
 const timeOf = iso => (iso ? new Date(iso).toLocaleTimeString(LANG, { hour: "2-digit", minute: "2-digit" }) : "");
@@ -1849,6 +1851,22 @@ function morningStepLine(step) {
     <span class="muted">${esc(t(`morning.status.${step.status}`))}${step.status === "running" ? esc(counts + speed) : ""}</span>
     ${step.error && step.status === "failed" ? `<span class="muted morning-error">${esc(step.error)}</span>` : ""}
     ${step.note && step.status === "done" ? `<span class="muted morning-error">${esc(step.note)}</span>` : ""}
+  </div>`;
+}
+
+function morningStepsHtml(s) {
+  const rows = MORNING_STEPS.map(name => {
+    const on = s.selected_steps.includes(name);
+    const period = name === "weekly" ? `<div class="select-wrap"><i data-lucide="clock"></i><select id="morning-period" ${on ? "" : "disabled"}>${MORNING_PERIODS.map(p =>
+      `<option value="${p}" ${p === s.weekly_period ? "selected" : ""}>${esc(t(`morning.period.${p}`))}</option>`).join("")}</select></div>` : "";
+    return `<div class="morning-choice">
+      <label class="switch"><input type="checkbox" data-morning-step="${name}" ${on ? "checked" : ""}><span class="slider"></span><i data-lucide="${MORNING_STEP_ICONS[name]}"></i>${esc(t(`morning.step.${name}`))}</label>
+      ${period}
+    </div>`;
+  }).join("");
+  return `<div class="field">
+    <label>${esc(t("morning.steps"))}</label>
+    <div class="morning-choices">${rows}</div>
   </div>`;
 }
 
@@ -1881,6 +1899,7 @@ async function renderMorning() {
       <input type="time" id="morning-time" value="${esc(s.time)}" required>
       <p class="muted">${esc(t("morning.time_hint"))}</p>
     </div>
+    ${morningStepsHtml(s)}
     <div class="field">
       <p class="muted">${esc(s.agent_seen_at ? t("morning.agent_seen", { time: dateTimeOf(s.agent_seen_at) }) : t("morning.agent_none"))}</p>
     </div>
@@ -1889,17 +1908,21 @@ async function renderMorning() {
   const save = async () => {
     const time = $("#morning-time").value;
     if (!time) return;
+    const steps = [...document.querySelectorAll("[data-morning-step]")].filter(c => c.checked).map(c => c.dataset.morningStep);
     try {
-      await api("PUT", "/api/morning/settings", { enabled: $("#morning-enabled").checked, time });
+      await api("PUT", "/api/morning/settings", { enabled: $("#morning-enabled").checked, time, steps, weekly_period: $("#morning-period").value });
       toast(t("morning.saved"), "success");
     } catch (err) { toast(err.message, "error"); }
     renderMorning();
   };
   $("#morning-enabled").onchange = save;
   $("#morning-time").onchange = save;
+  $("#morning-period").onchange = save;
+  document.querySelectorAll("[data-morning-step]").forEach(c => { c.onchange = save; });
   $("#morning-now").onclick = e => withBusy(e.currentTarget, async () => {
     const r = await api("POST", "/api/morning/run", { force: true });
     if (r.result === "not_ready") toast(r.detail || t("morning.not_ready"), "error");
+    else if (r.result === "no_steps") toast(t("morning.no_steps"), "error");
     renderMorning();
   });
   icons();

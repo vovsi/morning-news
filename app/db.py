@@ -37,6 +37,8 @@ class SettingKey:
     MORNING_ENABLED = "morning_enabled"    # morning run on unlock of the Mac: MorningEnabled.ON / unset
     MORNING_FROM = "morning_from"          # morning run not before this local time, HH:MM (unset = MORNING_FROM env)
     MORNING_LANG = "morning_lang"          # UI language the morning run's AI answers in
+    MORNING_STEPS = "morning_steps"        # steps of the morning run, comma-separated (unset = morning.Step.DEFAULT)
+    MORNING_WEEKLY_PERIOD = "morning_weekly_period"  # period of the morning run's digest: morning.WeeklyPeriod
 
 
 class FastFilter:
