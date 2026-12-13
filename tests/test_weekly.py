@@ -82,3 +82,33 @@ def test_notes_get_the_user_profile():
 def test_day_runs_join_consecutive_days():
     days = [date(2026, 12, 5), date(2026, 12, 1), date(2026, 12, 2), date(2026, 12, 3)]
     assert weekly.day_runs(days) == [(date(2026, 12, 1), date(2026, 12, 3)), (date(2026, 12, 5), date(2026, 12, 5))]
+
+
+def test_fact_news_finds_the_news_of_a_fact():
+    from datetime import timedelta, timezone
+
+    from app import archive, db
+    from app.telegram import Post
+
+    channel_a = {"id": 1, "tg_id": 7001, "username": "fact_a", "title": "Fact A"}
+    channel_b = {"id": 2, "tg_id": 7002, "username": None, "title": "Fact B"}
+    at = datetime(2026, 11, 3, 9, 0, tzinfo=timezone.utc)
+
+    def post(channel, message_id, text, minutes=0):
+        return Post(channel=channel, messages=[], posted_at=at + timedelta(minutes=minutes), message_id=message_id,
+                    text_plain=text, text_html=text, origin=f"{channel['tg_id']}/{message_id}")
+
+    db.connect()
+    try:
+        archive.save([
+            (post(channel_a, 1, "Кабмин запретил покупку брони за 1 млн гривен в приложении Дія"),
+             [post(channel_b, 2, "Кабмин запретил покупку брони за 1 млн гривен через приложение", 3)]),
+            (post(channel_a, 3, "Курс гривны вырос до 41.2 на межбанке", 10), []),
+        ])
+        period = int(at.timestamp()) - 60, int(at.timestamp()) + 3600
+        news = weekly.fact_news("Кабмин запретил покупку брони за 1 млн гривен в приложении", *period)
+        assert [n["link"] for n in news] == ["https://t.me/fact_a/1"]
+        assert news[0]["also_in"] == [{"channel": "Fact B", "link": "https://t.me/c/7002/2"}]
+        assert weekly.fact_news("Снятие бронирования начнется с 20 декабря", *period) == []
+    finally:
+        db.close()

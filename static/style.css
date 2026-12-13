@@ -169,6 +169,8 @@ textarea { resize: vertical; }
 .highlights-state { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
 .highlights-state svg.lucide { width: 16px; height: 16px; }
 .news-modal-title svg.lucide { color: var(--danger); }
+.news-modal-title.is-fact svg.lucide { color: var(--accent); flex-shrink: 0; }
+.news-modal-title.is-fact { font-size: 16px; line-height: 1.35; }
 #news-body { overflow-y: auto; min-height: 0; }
 @media (max-width: 600px) { .highlight { flex-wrap: wrap; } .highlight-meta { width: 100%; padding-left: calc(1.2em + 10px); } }
 
@@ -593,6 +595,10 @@ a.m.is-video { display: block; position: relative; cursor: pointer; }
 .weekly-summary { margin: 0 0 8px; }
 .weekly-facts { margin: 0 0 12px; padding-left: 20px; font-size: 14px; color: var(--muted); }
 .weekly-facts li { margin: 2px 0; }
+.weekly-fact { all: unset; cursor: pointer; border-radius: 4px; }
+.weekly-fact:hover { color: var(--text); text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
+.weekly-fact:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fact-news { display: flex; flex-direction: column; gap: 12px; }
 .weekly-facts li::marker { color: var(--accent); }
 .weekly-impact { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; font-size: 14px; line-height: 1.4; }
 .weekly-horizon { padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }

@@ -9,6 +9,7 @@ Days of the period with no news in the archive are read from the channels first 
 import asyncio
 import json
 import logging
+import math
 import re
 from datetime import date, datetime, time, timedelta
 from typing import Any
@@ -17,10 +18,11 @@ from . import archive, db
 from .profile import user_profile
 from .config import settings
 from .db import ChannelState, TrendQuery
+from .dedup import stems
 from .digest import day_start, group_posts
 from .i18n import get_lang, t
 from .llm import LLMContextOverflow, LLMError, LLMService, _prompts
-from .telegram import Post, TelegramError, TelegramService
+from .telegram import Post, TelegramError, TelegramService, post_link
 
 log = logging.getLogger("morning-news.weekly")
 
@@ -150,6 +152,69 @@ def saved_periods(limit: int = 20) -> list[dict[str, Any]]:
         if len(periods) == limit:
             break
     return list(periods.values())
+
+
+# The news behind a fact of a digest: most of the fact's words, weighted by rarity, are found in the news.
+FACT_MIN_SHARE = 0.45
+FACT_MIN_COMMON = 2
+FACT_NEWS_LIMIT = 3
+
+
+def fact_news(fact: str, period_from: int, period_to: int, context: str = "") -> list[dict[str, Any]]:
+    """The period's archived news that best match a fact (the shift's title in `context` breaks ties).
+
+    A word's weight is its rarity among the period's news (IDF): "for", "without" and the like barely count.
+    """
+    words = set(stems(fact))
+    if not words:
+        return []
+    context_words = set(stems(context)) - words
+    since = datetime.fromtimestamp(period_from, settings.timezone)
+    until = datetime.fromtimestamp(period_to, settings.timezone)
+    rows = [(row, set(stems(row["text"]))) for row in archive.iter_texts(since, until, unique=True)]
+    frequency: dict[str, int] = {}
+    for _, news_words in rows:
+        for word in news_words & words:
+            frequency[word] = frequency.get(word, 0) + 1
+    weight = {word: math.log((len(rows) + 1) / (frequency.get(word, 0) + 1)) + 1 for word in words}
+    total = sum(weight.values())
+    scored = []
+    for row, news_words in rows:
+        common = words & news_words
+        share = sum(weight[word] for word in common) / total
+        if len(common) >= min(FACT_MIN_COMMON, len(words)) and share >= FACT_MIN_SHARE:
+            scored.append((round(share, 2), len(context_words & news_words), row["views"] or 0, row["id"]))
+    scored.sort(reverse=True)
+    ids = [s[3] for s in scored[:FACT_NEWS_LIMIT]]
+    if not ids:
+        return []
+    marks = ",".join("?" * len(ids))
+    found = db.query(
+        "SELECT n.id, n.message_id, n.posted_at, news_text(n.text_z) AS text, "
+        "s.tg_id, s.username, s.title, c.avatar FROM archive.news n "
+        "JOIN archive.sources s ON s.id = n.source_id LEFT JOIN channels c ON c.tg_id = s.tg_id "
+        f"WHERE n.id IN ({marks})",
+        tuple(ids),
+    )
+    copies = db.query(
+        "SELECT n.dup_of, n.message_id, s.tg_id, s.username, s.title FROM archive.news n "
+        f"JOIN archive.sources s ON s.id = n.source_id WHERE n.dup_of IN ({marks}) ORDER BY n.posted_at",
+        tuple(ids),
+    )
+    by_id = {row["id"]: row for row in found}
+    result = []
+    for news_id in ids:
+        row = by_id[news_id]
+        also_in = [
+            {"channel": c["title"], "link": post_link(c, c["message_id"])}
+            for c in copies if c["dup_of"] == news_id and c["tg_id"] != row["tg_id"]
+        ]
+        result.append({
+            "id": news_id, "posted_at": row["posted_at"], "text": row["text"],
+            "channel_title": row["title"], "channel_username": row["username"], "channel_avatar": row["avatar"],
+            "link": post_link(row, row["message_id"]), "also_in": also_in,
+        })
+    return result
 
 
 class WeeklyRunner:

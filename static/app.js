@@ -628,7 +628,7 @@ function renderWeekly() {
     parts.push(report.shifts.map((x, n) => `<section class="weekly-shift">
       <h4><span class="weekly-n">${n + 1}</span><span>${esc(x.title)}</span></h4>
       ${x.summary ? `<p class="weekly-summary">${esc(x.summary)}</p>` : ""}
-      ${x.facts?.length ? `<ul class="weekly-facts">${x.facts.map(f => `<li>${esc(f)}</li>`).join("")}</ul>` : ""}
+      ${x.facts?.length ? `<ul class="weekly-facts">${x.facts.map((f, i) => `<li><button class="weekly-fact" data-fact="${n}/${i}" aria-haspopup="dialog" title="${esc(t("weekly.fact_open"))}">${esc(f)}</button></li>`).join("")}</ul>` : ""}
       <div class="weekly-impact">
         ${WEEKLY_HORIZONS.filter(h => x[h.key]).map(h => `<div class="weekly-horizon">
           <div class="weekly-horizon-head"><i data-lucide="${h.icon}"></i>${esc(t(`weekly.${h.key}`))}</div>
@@ -664,8 +664,65 @@ function bindDigestView() {
     const preset = e.target.closest("[data-preset]");
     if (preset) return setRange(...presetRange(preset.dataset.preset));
     const saved = e.target.closest("[data-saved]");
-    if (saved) setRange(...saved.dataset.saved.split("/"), true, true);
+    if (saved) return setRange(...saved.dataset.saved.split("/"), true, true);
+    const fact = e.target.closest("[data-fact]");
+    if (fact) openFact(...fact.dataset.fact.split("/").map(Number));
   });
+}
+
+function newsModalTitle(icon, text, cls) {
+  const title = $("#news-modal .news-modal-title");
+  title.className = `news-modal-title ${cls}`;
+  title.innerHTML = `<i data-lucide="${icon}"></i> <span>${esc(text)}</span>`;
+}
+
+function showNewsModal(html) {
+  $("#news-body").innerHTML = html;
+  $("#news-modal").classList.remove("hidden");
+  $("#news-body").scrollTop = 0;
+  icons();
+}
+
+function archivePost(item) {
+  const channelSub = item.channel_username ? `@${esc(item.channel_username)} · ` : "";
+  return `<article class="source-post">
+    <div class="post-head">
+      ${avatar(item.channel_avatar, item.channel_title)}
+      <div>
+        <div class="post-channel">${esc(item.channel_title)}</div>
+        <div class="post-time"><i data-lucide="clock"></i>${channelSub}${fmtUnix(item.posted_at, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</div>
+      </div>
+      <div class="post-actions">
+        <a class="icon-btn post-link" href="${esc(item.link)}" target="_blank" rel="noopener noreferrer" title="${esc(t("post.open_tg"))}"><i data-lucide="external-link"></i></a>
+      </div>
+    </div>
+    <div class="post-text">${esc(item.text)}</div>
+    ${alsoIn(item.also_in)}
+  </article>`;
+}
+
+/* The archived news behind a fact of the digest of a period, found by the fact's words. */
+let factToken = 0;
+async function openFact(shiftIndex, factIndex) {
+  const report = weekly.data?.report;
+  const shift = report?.shifts[shiftIndex];
+  const fact = shift?.facts?.[factIndex];
+  if (!fact) return;
+  const token = ++factToken;
+  newsModalTitle("newspaper", fact, "is-fact");
+  showNewsModal(`<div class="weekly-state"><i data-lucide="loader-circle" class="spin"></i><span>${esc(t("weekly.fact_loading"))}</span></div>`);
+  let html;
+  try {
+    const q = new URLSearchParams({ fact, context: shift.title, period_from: report.period_from, period_to: report.period_to });
+    const { news } = await api("GET", `/api/weekly/news?${q}`);
+    html = news.length
+      ? `<div class="fact-news">${news.map(archivePost).join("")}</div>`
+      : `<div class="weekly-state"><i data-lucide="search-x"></i><span>${esc(t("weekly.fact_none"))}</span></div>`;
+  } catch (e) {
+    html = `<div class="weekly-state"><i data-lucide="circle-alert"></i><span>${esc(e.message)}</span></div>`;
+  }
+  if (token !== factToken || $("#news-modal").classList.contains("hidden")) return;
+  showNewsModal(html);
 }
 
 /* The full news in a window; opening it counts as reading it. */
@@ -674,7 +731,8 @@ function openNews(id) {
   if (!item) return;
   const media = item.media || [];
   const channelSub = item.channel_username ? `@${esc(item.channel_username)} · ` : "";
-  $("#news-body").innerHTML = `
+  newsModalTitle("flame", t("highlights.title"), "");
+  showNewsModal(`
     <article class="source-post">
       <div class="post-head">
         ${avatar(item.channel_avatar, item.channel_title)}
@@ -689,10 +747,7 @@ function openNews(id) {
       ${media.length ? `<div class="source-media">${media.map(m => mediaTile(m, item.link)).join("")}</div>` : ""}
       ${item.merged_text ? `<div class="post-text is-merged">${esc(item.merged_text)}</div>` : `<div class="post-text">${sanitize(item.text_html)}</div>`}
       ${item.sources?.length > 1 ? alsoIn(item.sources.map(src => ({ channel: src.channel, link: src.link }))) : alsoIn(item.also_in)}
-    </article>`;
-  $("#news-modal").classList.remove("hidden");
-  $("#news-body").scrollTop = 0;
-  icons();
+    </article>`);
   const card = $(`#feed > .post[data-item="${item.id}"]`);
   if (card && !item.seen) markSeen(item.id, card);
 }

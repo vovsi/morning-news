@@ -1051,6 +1051,12 @@ async def weekly_build(body: WeeklyIn):
     return _weekly_payload(body.date_from, body.date_to)
 
 
+@app.get("/api/weekly/news", summary="The archived news behind a fact of a digest of a period")
+def weekly_news(fact: str, period_from: int, period_to: int, context: str = ""):
+    """Best matches of the fact's words among the period's unique news; `context` (the shift's title) breaks ties."""
+    return {"news": weekly.fact_news(fact, period_from, period_to, context)}
+
+
 @app.get("/api/archive/days", summary="Unique news per day of the archive, for the digest calendar")
 async def archive_days():
     return {"days": archive.news_days(), "today": datetime.now(settings.timezone).date().isoformat()}
