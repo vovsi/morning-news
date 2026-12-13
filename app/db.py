@@ -82,6 +82,12 @@ class TrendQuery:
     WEEKLY = "weekly_shifts"  # digest of a period: the main shifts of the chosen days and their impact on IT
 
 
+class DiscussionRole:
+    """Author of a message in the discussion of a news item ("Ask a question")."""
+    USER = "user"
+    ASSISTANT = "assistant"
+
+
 class ItemRestored:
     NO = 0
     YES = 1  # user pressed "Wrongly hidden"
@@ -174,7 +180,17 @@ CREATE TABLE IF NOT EXISTS chat_reports (
     model       TEXT
 );
 
+-- "Ask a question": the user's chat with the AI about one news item, kept with the item.
+CREATE TABLE IF NOT EXISTS item_discussions (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    item_id    INTEGER NOT NULL REFERENCES digest_items(id) ON DELETE CASCADE,
+    role       TEXT NOT NULL,
+    content    TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_digest_items_digest ON digest_items(digest_id, posted_at);
+CREATE INDEX IF NOT EXISTS idx_item_discussions_item ON item_discussions(item_id, id);
 """
 
 # News archive: every post fetched by "Get news", kept forever for trend analysis.

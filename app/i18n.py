@@ -138,6 +138,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         Lang.EN: "This news item has no text",
         Lang.RU: "В новости нет текста",
     },
+    "api.question_empty": {
+        Lang.EN: "Type a question",
+        Lang.RU: "Введите вопрос",
+    },
     "api.rule_kind_unknown": {
         Lang.EN: "Unknown rule option",
         Lang.RU: "Неизвестный вариант правила",
