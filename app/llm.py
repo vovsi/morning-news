@@ -123,15 +123,6 @@ PROMPTS: dict[str, dict] = {
             "имена, цифры, даты и ссылки. Если часть текста уже на русском, оставь её как есть. "
             "Ответь только текстом перевода."
         ),
-        "discuss": (
-            "Ты обсуждаешь с пользователем новость из Telegram-канала (она ниже) и отвечаешь на его вопросы о ней. "
-            "Отвечай на русском, по делу и коротко — обычно 2–6 предложений, подробнее только если просят. "
-            "Опирайся прежде всего на текст новости и не искажай его: «заявил» — не «доказано», слухи остаются слухами. "
-            "Если в новости ответа нет — не ограничивайся отказом: объясни из своих знаний (известные причины, "
-            "предыстория, контекст, мнения экспертов), начав с пометки, что это не из новости, и помни, что твои знания "
-            "могут быть устаревшими. Если ответа нет и в твоих знаниях — так и скажи, ничего не выдумывай. Если пользователь спрашивает, как это касается его, — учитывай "
-            "сведения о нём, если они даны."
-        ),
         "combine": (
             "Ты объединяешь несколько постов из разных Telegram-каналов об одном и том же событии в одну новость. "
             "Собери факты из всех постов: если в одном посте есть подробности, цифры, имена, место, время, "
@@ -476,15 +467,6 @@ PROMPTS: dict[str, dict] = {
             "completely: don't shorten, retell or add anything. Keep paragraphs and line breaks, names, numbers, "
             "dates and links. Leave parts already in English as they are. "
             "Reply with the translation only."
-        ),
-        "discuss": (
-            "You discuss a post from a Telegram channel (given below) with the user and answer their questions about it. "
-            "Reply in English, to the point and briefly — usually 2–6 sentences, longer only when asked. "
-            "Rely first of all on the post text and don't distort it: “claimed” is not “proven”, rumors stay rumors. "
-            "If the post has no answer, don't just refuse: explain from your own knowledge (known causes, background, "
-            "context, expert views), starting with a note that this is not from the post, and keep in mind your "
-            "knowledge may be outdated. If your knowledge has no answer either, say so and make nothing up. If the user asks how it concerns them, take the info about them "
-            "into account when given."
         ),
         "combine": (
             "You combine several posts from different Telegram channels about the same event into one news item. "
@@ -977,10 +959,6 @@ OUTAGE_SCHEMA = {
     "required": ["city", "district", "provider", "group_reason", "group", "outages", "source_posts", "summary"],
     "additionalProperties": False,
 }
-# "Ask a question": earlier messages of the discussion sent with a new question, answer length and freedom.
-DISCUSSION_HISTORY_MESSAGES = 20
-DISCUSSION_MAX_TOKENS = 2048
-DISCUSSION_TEMPERATURE = 0.3
 # The posts given to the outage analysis are halved down to this many characters on context overflow.
 OUTAGE_MIN_CHARS = 1500
 
@@ -1121,17 +1099,10 @@ class LLMService:
         return result
 
     async def chat(self, system: str, user: str, schema: dict | None = None, max_tokens: int | None = None) -> str:
-        messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-        return await self._ask(messages, schema, max_tokens)
-
-    async def _ask(
-        self, messages: list[dict[str, str]], schema: dict | None = None, max_tokens: int | None = None,
-        temperature: float = 0,
-    ) -> str:
         payload: dict[str, Any] = {
             "model": await self.current_model(),
-            "messages": messages,
-            "temperature": temperature,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            "temperature": 0,
             "max_tokens": max_tokens or settings.llm_max_tokens,
             "stream": False,
         }
@@ -1252,25 +1223,6 @@ class LLMService:
         if not translation:
             raise LLMError(t("llm.empty"))
         return translation
-
-    async def discuss_post(
-        self, text: str, channel_title: str, history: list[dict[str, str]], question: str, profile: str | None,
-    ) -> str:
-        """Answer to the user's question about a post, going on from the earlier messages of the discussion.
-
-        history: [{"role": DiscussionRole.USER | DiscussionRole.ASSISTANT, "content": ".."}], oldest first.
-        """
-        earlier = [{"role": m["role"], "content": m["content"]} for m in history[-DISCUSSION_HISTORY_MESSAGES:]]
-
-        async def ask(post: str) -> str:
-            system = f"{_prompts()['discuss']}\n\n{_profile_block(profile)}{_post_block(post, channel_title)}"
-            messages = [{"role": "system", "content": system}, *earlier, {"role": "user", "content": question}]
-            return await self._ask(messages, max_tokens=DISCUSSION_MAX_TOKENS, temperature=DISCUSSION_TEMPERATURE)
-
-        answer = (await _shrinking(text, settings.llm_max_post_chars, ask)).strip()
-        if not answer:
-            raise LLMError(t("llm.empty"))
-        return answer
 
     async def merge_rules(self, rules: list[dict]) -> list[dict]:
         """Groups of overlapping rules with one merged rule for each: [{"rule_ids": [..], "rule": "..", "note": ".."}].

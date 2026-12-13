@@ -16,8 +16,7 @@ from pydantic import BaseModel
 from . import archive, chats, db, feedback, morning, outages, profile as user_info, weekly
 from .config import settings
 from .db import (
-    ChannelState, Decision, DigestStatus, DiscussionRole, FastFilter, ItemRestored, PeerKind, RuleKind, RuleState,
-    SettingKey, Utility,
+    ChannelState, Decision, DigestStatus, FastFilter, ItemRestored, PeerKind, RuleKind, RuleState, SettingKey, Utility,
 )
 from .digest import DigestError, DigestRunner, item_text, plain_text
 from .i18n import HEADER as LANG_HEADER, get_lang, set_lang, t
@@ -114,10 +113,6 @@ class FilterActiveIn(BaseModel):
 
 class SuggestRuleIn(BaseModel):
     kind: str
-
-
-class QuestionIn(BaseModel):
-    text: str
 
 
 class RuleFromItemIn(BaseModel):
@@ -600,48 +595,6 @@ async def items_translate(item_id: int):
         (translation, lang, item_id),
     )
     return {"item_id": item_id, "translation": translation}
-
-
-def _discussion(item_id: int) -> list[dict]:
-    return db.query(
-        "SELECT id, role, content, created_at FROM item_discussions WHERE item_id = ? ORDER BY id",
-        (item_id,),
-    )
-
-
-@app.get("/api/items/{item_id}/discussion", summary="\"Ask a question\": the discussion of a news item with the AI")
-async def items_discussion(item_id: int):
-    _get_item(item_id)
-    return {"item_id": item_id, "messages": _discussion(item_id)}
-
-
-@app.post("/api/items/{item_id}/discussion", summary="Ask the AI a question about a news item; both messages are saved")
-async def items_discussion_ask(item_id: int, body: QuestionIn):
-    item = _get_item(item_id)
-    question = body.text.strip()
-    if not question:
-        raise HTTPException(400, t("api.question_empty"))
-    text = item_text(item)
-    if not text:
-        raise HTTPException(400, t("api.item_no_text"))
-    answer = await llm.discuss_post(
-        text, item["channel_title"], _discussion(item_id), question, user_info.user_profile(),
-    )
-    # Saved only with the answer: a failed request leaves no question without a reply.
-    with db.transaction() as conn:
-        for role, content in ((DiscussionRole.USER, question), (DiscussionRole.ASSISTANT, answer)):
-            conn.execute(
-                "INSERT INTO item_discussions(item_id, role, content, created_at) VALUES(?, ?, ?, ?)",
-                (item_id, role, content, db.now_iso()),
-            )
-    return {"item_id": item_id, "messages": _discussion(item_id)}
-
-
-@app.delete("/api/items/{item_id}/discussion", summary="Clear the discussion of a news item")
-async def items_discussion_clear(item_id: int):
-    _get_item(item_id)
-    db.execute("DELETE FROM item_discussions WHERE item_id = ?", (item_id,))
-    return {"item_id": item_id, "messages": []}
 
 
 @app.post("/api/filters/from_item", summary="Save a rule created from a news item and hide that item")
@@ -1127,11 +1080,10 @@ def _digest_payload(digest: dict | None):
     if digest is None:
         return {"digest": None, "items": []}
     items = db.query(
-        "SELECT i.*, f.rule AS rule_text, f.active AS rule_active, f.false_hides AS rule_false_hides, "
-        "(SELECT COUNT(*) FROM item_discussions d WHERE d.item_id = i.id AND d.role = ?) AS questions "
+        "SELECT i.*, f.rule AS rule_text, f.active AS rule_active, f.false_hides AS rule_false_hides "
         "FROM digest_items i LEFT JOIN filters f ON f.id = i.rule_id "
         "WHERE i.digest_id = ? ORDER BY i.posted_at, i.id",
-        (DiscussionRole.USER, digest["id"]),
+        (digest["id"],),
     )
     for item in items:
         item["media"] = json.loads(item["media"] or "[]")

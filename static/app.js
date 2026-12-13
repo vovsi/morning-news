@@ -885,7 +885,7 @@ const TEXT_MODES = {
 };
 
 /* onMedia: float over the bottom-right corner of the post's pictures instead of sitting in the header.
-   "AI" opens on hover: "Briefly" and "Ask a question"; "Translate" stays a button of its own. */
+   "AI" opens on hover: "Briefly" and "Copy for AI"; "Translate" stays a button of its own. */
 function textButtons(item, onMedia = false) {
   return aiMenu(item, onMedia) + textButton(item, "translation", onMedia);
 }
@@ -893,7 +893,7 @@ function textButtons(item, onMedia = false) {
 function aiMenu(item, onMedia) {
   return `<div class="ai-menu${onMedia ? " on-media" : ""}">
       <button class="btn small text-btn ai-btn${onMedia ? " on-media" : " ghost"}" type="button" aria-haspopup="menu" title="AI"><i data-lucide="sparkles"></i><span>AI</span></button>
-      <div class="ai-menu-list" role="menu">${aiMenuText(item)}${askMenuItem(item)}</div>
+      <div class="ai-menu-list" role="menu">${aiMenuText(item)}<button class="ai-menu-item" type="button" role="menuitem" data-ai-prompt="${item.id}" title="${esc(t("post.ai_prompt_hint"))}"><i data-lucide="clipboard-copy"></i><span>${esc(t("post.ai_prompt"))}</span></button></div>
     </div>`;
 }
 
@@ -902,11 +902,6 @@ function aiMenuText(item) {
   const m = TEXT_MODES.summary;
   const active = item.textMode === "summary";
   return `<button class="ai-menu-item" type="button" role="menuitem" data-text-mode="summary" data-item-id="${item.id}"><i data-lucide="${active ? m.backIcon : m.icon}"></i><span>${esc(t(active ? m.back : m.label))}</span></button>`;
-}
-
-function askMenuItem(item) {
-  const count = item.questions ? `<span class="ai-count">${item.questions}</span>` : "";
-  return `<button class="ai-menu-item" type="button" role="menuitem" data-ask="${item.id}"><i data-lucide="message-circle-question"></i><span>${esc(t("post.ask"))}</span>${count}</button>`;
 }
 
 function textButton(item, mode, onMedia) {
@@ -961,102 +956,40 @@ async function toggleTextMode(button) {
   icons();
 }
 
-/* ---------------- feed: "Ask a question" (a chat with the AI about the news, kept in the database) ---------------- */
+/* ---------------- feed: "Copy for AI" (a prompt with the news to paste into any AI chat and add a question) ---------------- */
 
-const ask = { itemId: null, messages: [], pending: null };
-
-function askText(text) {
-  // Plain text with the model's **bold** kept.
-  return esc(text).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
-}
-
-function renderAsk() {
-  const list = $("#ask-messages");
-  const messages = ask.pending ? [...ask.messages, { role: "user", content: ask.pending }] : ask.messages;
-  list.innerHTML = messages.length
-    ? messages.map(m => `<div class="ask-msg ${m.role === "user" ? "is-user" : "is-ai"}">${askText(m.content)}</div>`).join("")
-      + (ask.pending ? `<div class="ask-msg is-ai is-typing"><span></span><span></span><span></span></div>` : "")
-    : `<div class="ask-empty muted"><i data-lucide="message-circle-question"></i><p>${esc(t("ask.empty"))}</p></div>`;
-  $("#ask-clear").classList.toggle("hidden", !ask.messages.length);
-  $("#ask-send").disabled = !!ask.pending;
-  list.scrollTop = list.scrollHeight;
-  icons();
-}
-
-async function openAsk(id) {
-  document.activeElement?.blur();
-  const item = findItem(id);
-  if (!item) return;
+function aiPrompt(item) {
   const box = document.createElement("div");
   box.innerHTML = item.merged_text ? esc(item.merged_text) : sanitize(item.text_html);
-  Object.assign(ask, { itemId: item.id, messages: [], pending: null });
-  $("#ask-news").innerHTML = `<div class="ask-news-channel">${esc(item.channel_title)}</div><div class="ask-news-text">${esc(box.textContent.trim())}</div>`;
-  $("#ask-input").value = "";
-  $("#ask-modal").classList.remove("hidden");
-  renderAsk();
-  $("#ask-input").focus();
+  const source = [item.channel_title, fmtDateTime(item.posted_at), item.link].filter(Boolean).join(" · ");
+  return t("ai_prompt.text", { source, text: box.textContent.trim() });
+}
+
+async function copyText(text) {
   try {
-    const res = await api("GET", `/api/items/${item.id}/discussion`);
-    if (ask.itemId === item.id) { ask.messages = res.messages; renderAsk(); }
-  } catch (e) {
-    toast(e.message, "error");
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // No Clipboard API (not a secure context or no permission): the old way.
+    const area = Object.assign(document.createElement("textarea"), { value: text });
+    area.style.cssText = "position:fixed;opacity:0";
+    document.body.append(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    area.remove();
+    if (!ok) throw new Error(t("ai_prompt.failed"));
   }
 }
 
-function closeAsk() {
-  $("#ask-modal").classList.add("hidden");
-  ask.itemId = null;
-}
-
-/* The question count in the card's AI menu follows the discussion. */
-function updateAskCount(itemId, messages) {
-  const item = findItem(itemId);
+async function copyAiPrompt(button) {
+  document.activeElement?.blur();
+  const item = findItem(button.dataset.aiPrompt);
   if (!item) return;
-  item.questions = messages.filter(m => m.role === "user").length;
-  for (const b of $$(`[data-ask="${itemId}"]`)) b.outerHTML = askMenuItem(item);
-  icons();
-}
-
-async function sendAsk() {
-  const input = $("#ask-input");
-  const text = input.value.trim();
-  const itemId = ask.itemId;
-  if (!text || ask.pending || !itemId) return;
-  ask.pending = text;
-  input.value = "";
-  renderAsk();
   try {
-    const res = await api("POST", `/api/items/${itemId}/discussion`, { text });
-    updateAskCount(itemId, res.messages);
-    if (ask.itemId === itemId) ask.messages = res.messages;
-  } catch (e) {
-    toast(e.message, "error");
-    if (ask.itemId === itemId && !input.value) input.value = text;
-  } finally {
-    if (ask.itemId === itemId) { ask.pending = null; renderAsk(); input.focus(); }
-  }
-}
-
-async function clearAsk() {
-  const itemId = ask.itemId;
-  if (!itemId || ask.pending || !confirm(t("ask.clear_confirm"))) return;
-  try {
-    const res = await api("DELETE", `/api/items/${itemId}/discussion`);
-    ask.messages = res.messages;
-    updateAskCount(itemId, res.messages);
-    renderAsk();
+    await copyText(aiPrompt(item));
+    toast(t("ai_prompt.copied"), "success");
   } catch (e) {
     toast(e.message, "error");
   }
-}
-
-function bindAsk() {
-  $("#ask-modal").onclick = e => { if (e.target.id === "ask-modal" || e.target.closest("[data-close]")) closeAsk(); };
-  $("#ask-clear").onclick = clearAsk;
-  $("#ask-form").onsubmit = e => { e.preventDefault(); sendAsk(); };
-  $("#ask-input").onkeydown = e => {
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendAsk(); }
-  };
 }
 
 /* ---------------- feed: news combined from several channels ---------------- */
@@ -2549,12 +2482,11 @@ function bind() {
   $("#rule-modal").onclick = e => { if (e.target.id === "rule-modal" || e.target.closest("[data-close]")) closeRuleModal(); };
   $("#review-modal").onclick = e => { if (e.target.id === "review-modal" || e.target.closest("[data-close]")) closeRuleReview(); };
 
-  bindAsk();
   $("#feed").onclick = e => {
-    const action = e.target.closest("[data-text-mode], [data-ask], [data-sources], [data-dislike], [data-restore], [data-rule-off], [data-rule-edit]");
+    const action = e.target.closest("[data-text-mode], [data-ai-prompt], [data-sources], [data-dislike], [data-restore], [data-rule-off], [data-rule-edit]");
     if (action) {
       if (action.dataset.textMode) toggleTextMode(action);
-      else if (action.dataset.ask) openAsk(action.dataset.ask);
+      else if (action.dataset.aiPrompt) copyAiPrompt(action);
       else if (action.dataset.sources) openSources(action);
       else if (action.dataset.dislike) openDislikeMenu(action);
       else if (action.dataset.restore) restoreItem(action);
@@ -2596,7 +2528,6 @@ function bind() {
       if (!$("#lightbox").classList.contains("hidden")) return $("#lightbox").classList.add("hidden");
       closeSources();
       closeNews();
-      closeAsk();
       $("#modal").classList.add("hidden");
       closeDislikeMenu();
       closeRuleModal();
