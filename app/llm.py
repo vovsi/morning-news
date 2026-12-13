@@ -141,7 +141,7 @@ PROMPTS: dict[str, dict] = {
         "source_post": "ПОСТ {n} (канал «{channel}»)",
         "weekly_map": (
             "Ты аналитик, который готовит обзор новостей за период для IT-специалиста. "
-            "Дана часть новостей за выбранный период (дата, канал, текст). "
+            "Дана часть новостей за выбранный период (номер #N, дата, канал, текст) или выжимка из таких новостей. "
             "Выпиши значимые события и сдвиги: решения власти, экономика, рынки, технологии, ИИ, "
             "кибербезопасность, регулирование, крупные события войны и в мире — всё, что может изменить "
             "условия жизни и работы. Отбрось информационный шум: рекламу, самопиар, мнения и заявления без "
@@ -149,7 +149,8 @@ PROMPTS: dict[str, dict] = {
             "Если даны сведения о пользователе, сохраняй и события, которые касаются его лично (его город и район, "
             "работа, деньги, жильё, транспорт, здоровье, близкие, планы), даже если они местные или небольшие. "
             "Одинаковые события объединяй в один пункт. До 12 пунктов, каждый с новой строки и с «• » в начале: "
-            "дата, суть одним-двумя предложениями с конкретными фактами и цифрами из текста. "
+            "дата, суть одним-двумя предложениями с конкретными фактами и цифрами из текста, в конце — номера "
+            "новостей, на которых пункт основан, в скобках: (#12, #40); номера бери только из входного текста. "
             "Пиши на русском. Если значимого нет — ответь «—»."
         ),
         "weekly": (
@@ -170,7 +171,8 @@ PROMPTS: dict[str, dict] = {
             "Для каждого сдвига:\n"
             "title — суть, до 8 слов;\n"
             "summary — что произошло, одно-два коротких предложения (до 30 слов);\n"
-            "facts — 2–3 ключевых факта из новостей, каждый до 12 слов, с цифрами и названиями;\n"
+            "facts — 2–3 ключевых факта из новостей: text — факт до 12 слов, с цифрами и названиями; "
+            "news — номера новостей (#N из выжимки, только числа), из которых взят факт, до 3;\n"
             "week, month, year — влияние на IT на этом горизонте, одно короткое предложение (до 20 слов);\n"
             "personal — что этот сдвиг значит лично для пользователя по сведениям о нём: одно-два коротких "
             "предложения (до 35 слов), со ссылкой на конкретное из сведений (город, работа, деньги, жильё, транспорт…); "
@@ -182,11 +184,12 @@ PROMPTS: dict[str, dict] = {
             "(проверить, изучить, обновить, перенести, заложить в планы…), каждый до 15 слов, начинается с глагола; "
             "учитывай сведения о пользователе, если они есть; без банальностей вроде «следите за новостями».\n"
             "noise — одно короткое предложение: что отброшено как шум.\n"
-            "Ответь строго JSON: {\"shifts\": [{\"title\": \"…\", \"summary\": \"…\", \"facts\": [\"…\"], "
+            "Ответь строго JSON: {\"shifts\": [{\"title\": \"…\", \"summary\": \"…\", "
+            "\"facts\": [{\"text\": \"…\", \"news\": [12]}], "
             "\"week\": \"…\", \"month\": \"…\", \"year\": \"…\", \"personal\": \"…\", \"actions\": [\"…\"]}], "
             "\"noise\": \"…\"}."
         ),
-        "weekly_entry": "[{date}] канал «{channel}»",
+        "weekly_entry": "#{ref} [{date}] канал «{channel}»",
         "weekly_notes": "ВЫЖИМКА СОБЫТИЙ ЗА ПЕРИОД",
         "chat_map": (
             "Ты читаешь переписку группового Telegram-чата, где обсуждают что угодно, и выписываешь, о чём там "
@@ -487,7 +490,7 @@ PROMPTS: dict[str, dict] = {
         "source_post": "POST {n} (channel “{channel}”)",
         "weekly_map": (
             "You are an analyst preparing a news review of a period for an IT professional. "
-            "You get a part of the chosen period's news (date, channel, text). "
+            "You get a part of the chosen period's news (number #N, date, channel, text) or a digest of such news. "
             "List the significant events and shifts: government decisions, economy, markets, technology, AI, "
             "cybersecurity, regulation, major war and world events — anything that may change the conditions "
             "of life and work. Drop the noise: ads, self-promotion, opinions and statements with no decision, "
@@ -495,7 +498,8 @@ PROMPTS: dict[str, dict] = {
             "If information about the user is given, also keep events that concern them personally (their city and "
             "district, work, money, home, transport, health, relatives, plans), even if they are local or small. "
             "Merge identical events into one point. Up to 12 points, each on a new line starting with “• ”: "
-            "the date, the gist in one or two sentences with concrete facts and figures from the text. "
+            "the date, the gist in one or two sentences with concrete facts and figures from the text, and at the end "
+            "the numbers of the news the point is based on, in brackets: (#12, #40); take the numbers only from the input. "
             "Write in English. If nothing is significant, reply “—”."
         ),
         "weekly": (
@@ -516,7 +520,8 @@ PROMPTS: dict[str, dict] = {
             "For each shift:\n"
             "title — the gist, up to 8 words;\n"
             "summary — what happened, one or two short sentences (up to 30 words);\n"
-            "facts — 2–3 key facts from the news, up to 12 words each, with figures and names;\n"
+            "facts — 2–3 key facts from the news: text — the fact, up to 12 words, with figures and names; "
+            "news — the numbers of the news (#N from the digest, numbers only) the fact comes from, up to 3;\n"
             "week, month, year — the impact on IT on that horizon, one short sentence (up to 20 words);\n"
             "personal — what this shift means for the user personally by the information about them: one or two "
             "short sentences (up to 35 words) pointing to something concrete from it (city, work, money, home, "
@@ -529,11 +534,12 @@ PROMPTS: dict[str, dict] = {
             "(check, learn, update, move, plan for…), up to 15 words each, starting with a verb; "
             "take the information about the user into account if any; no platitudes like “follow the news”.\n"
             "noise — one short sentence on what was dropped as noise.\n"
-            "Reply strictly with JSON: {\"shifts\": [{\"title\": \"…\", \"summary\": \"…\", \"facts\": [\"…\"], "
+            "Reply strictly with JSON: {\"shifts\": [{\"title\": \"…\", \"summary\": \"…\", "
+            "\"facts\": [{\"text\": \"…\", \"news\": [12]}], "
             "\"week\": \"…\", \"month\": \"…\", \"year\": \"…\", \"personal\": \"…\", \"actions\": [\"…\"]}], "
             "\"noise\": \"…\"}."
         ),
-        "weekly_entry": "[{date}] channel “{channel}”",
+        "weekly_entry": "#{ref} [{date}] channel “{channel}”",
         "weekly_notes": "DIGEST OF THE PERIOD'S EVENTS",
         "chat_map": (
             "You read the messages of a Telegram group chat where people talk about anything, and write down what "
@@ -844,8 +850,15 @@ HIGHLIGHTS_MIN_ITEM_CHARS = 150
 
 # Digest of a period: all main shifts of the chosen days and their impact on IT.
 WEEKLY_SHIFT_FIELDS = ("title", "summary", "week", "month", "year", "personal")
-# Lists of short lines: key facts from the news, steps the user can take.
-WEEKLY_LIST_FIELDS = ("facts", "actions")
+# Lists of short lines: steps the user can take.
+WEEKLY_LIST_FIELDS = ("actions",)
+# Key facts from the news: each with the numbers (#N of the period's entries) of the news it comes from.
+WEEKLY_FACT_SCHEMA = {
+    "type": "object",
+    "properties": {"text": {"type": "string"}, "news": {"type": "array", "items": {"type": "integer"}}},
+    "required": ["text", "news"],
+    "additionalProperties": False,
+}
 WEEKLY_SCHEMA = {
     "type": "object",
     "properties": {
@@ -856,8 +869,9 @@ WEEKLY_SCHEMA = {
                 "properties": {
                     **{field: {"type": "string"} for field in WEEKLY_SHIFT_FIELDS},
                     **{field: {"type": "array", "items": {"type": "string"}} for field in WEEKLY_LIST_FIELDS},
+                    "facts": {"type": "array", "items": WEEKLY_FACT_SCHEMA},
                 },
-                "required": [*WEEKLY_SHIFT_FIELDS, *WEEKLY_LIST_FIELDS],
+                "required": [*WEEKLY_SHIFT_FIELDS, *WEEKLY_LIST_FIELDS, "facts"],
                 "additionalProperties": False,
             },
         },
@@ -868,6 +882,7 @@ WEEKLY_SCHEMA = {
 }
 WEEKLY_MAX_TOKENS = 8192
 WEEKLY_MAX_LIST = 3
+WEEKLY_REF_RE = re.compile(r"\d+")
 # The map step's answer when a part of the news has nothing significant.
 WEEKLY_NOTHING = ("—", "-")
 
@@ -1377,8 +1392,8 @@ class LLMService:
         return "" if notes in WEEKLY_NOTHING else notes
 
     async def weekly_shifts(self, notes: str, profile: str | None = None) -> dict:
-        """{"shifts": [{"title", "summary", "facts", "week", "month", "year", "personal", "actions"}], "noise"}
-        from the period's notes."""
+        """{"shifts": [{"title", "summary", "facts", "fact_refs", "week", "month", "year", "personal", "actions"}],
+        "noise"} from the period's notes. `fact_refs[i]`: the numbers (#N) of the news of `facts[i]`."""
         p = _prompts()
         user = f"{_profile_block(profile)}{p['weekly_notes']}:\n{notes}"
         raw = await self.chat(p["weekly"], user, WEEKLY_SCHEMA, max_tokens=WEEKLY_MAX_TOKENS)
@@ -1399,6 +1414,7 @@ class LLMService:
                     line for line in (str(x).strip().strip(QUOTES).strip() for x in (lines if isinstance(lines, list) else []))
                     if line
                 ][:WEEKLY_MAX_LIST]
+            entry["facts"], entry["fact_refs"] = _weekly_facts(shift.get("facts"))
             if entry["title"]:
                 result.append(entry)
         if not result:
@@ -1574,3 +1590,24 @@ def _profile_block(profile: str | None) -> str:
 def _post_block(text: str, channel_title: str) -> str:
     title = _prompts()["post"].format(channel=channel_title)
     return f"{title}:\n\"\"\"\n{text}\n\"\"\""
+
+
+def _weekly_facts(facts: Any) -> tuple[list[str], list[list[int]]]:
+    """Facts of a shift as texts and the news numbers of each; a plain string is a fact with no numbers."""
+    texts: list[str] = []
+    refs: list[list[int]] = []
+    for fact in facts if isinstance(facts, list) else []:
+        raw_refs = fact.get("news") if isinstance(fact, dict) else None
+        text = str((fact.get("text") if isinstance(fact, dict) else fact) or "").strip().strip(QUOTES).strip()
+        if not text:
+            continue
+        numbers: list[int] = []
+        for ref in raw_refs if isinstance(raw_refs, list) else []:
+            match = WEEKLY_REF_RE.search(str(ref))  # "#12" or 12
+            if match and int(match.group(0)) not in numbers:
+                numbers.append(int(match.group(0)))
+        texts.append(text)
+        refs.append(numbers[:WEEKLY_MAX_LIST])
+        if len(texts) == WEEKLY_MAX_LIST:
+            break
+    return texts, refs

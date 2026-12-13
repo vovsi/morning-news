@@ -683,20 +683,36 @@ function showNewsModal(html) {
   icons();
 }
 
-function archivePost(item) {
+/* Archived news shown in the window, by "a<id>": a feed-like item, so "AI" and "Translate" work on it too. */
+const archiveItems = new Map();
+
+function archiveItem(news) {
+  const key = `a${news.id}`;
+  if (!archiveItems.has(key)) {
+    archiveItems.set(key, {
+      ...news, id: key, newsId: news.id, archive: true, merged_text: news.text,
+      posted_at: new Date(news.posted_at * 1000).toISOString(), textMode: null,
+    });
+  }
+  return archiveItems.get(key);
+}
+
+function archivePost(news) {
+  const item = archiveItem(news);
   const channelSub = item.channel_username ? `@${esc(item.channel_username)} · ` : "";
-  return `<article class="source-post">
+  return `<article class="source-post" data-item="${item.id}">
     <div class="post-head">
       ${avatar(item.channel_avatar, item.channel_title)}
       <div>
         <div class="post-channel">${esc(item.channel_title)}</div>
-        <div class="post-time"><i data-lucide="clock"></i>${channelSub}${fmtUnix(item.posted_at, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</div>
+        <div class="post-time"><i data-lucide="clock"></i>${channelSub}${fmtDateTime(item.posted_at)}</div>
       </div>
       <div class="post-actions">
+        ${textButtons(item)}
         <a class="icon-btn post-link" href="${esc(item.link)}" target="_blank" rel="noopener noreferrer" title="${esc(t("post.open_tg"))}"><i data-lucide="external-link"></i></a>
       </div>
     </div>
-    <div class="post-text">${esc(item.text)}</div>
+    ${postText(item)}
     ${alsoIn(item.also_in)}
   </article>`;
 }
@@ -713,7 +729,10 @@ async function openFact(shiftIndex, factIndex) {
   showNewsModal(`<div class="weekly-state"><i data-lucide="loader-circle" class="spin"></i><span>${esc(t("weekly.fact_loading"))}</span></div>`);
   let html;
   try {
-    const q = new URLSearchParams({ fact, context: shift.title, period_from: report.period_from, period_to: report.period_to });
+    // Digests built since facts cite their news carry the ids; older ones are matched by the fact's words.
+    const ids = shift.fact_news?.[factIndex] || [];
+    const q = ids.length ? new URLSearchParams(ids.map(id => ["ids", id]))
+      : new URLSearchParams({ fact, context: shift.title, period_from: report.period_from, period_to: report.period_to });
     const { news } = await api("GET", `/api/weekly/news?${q}`);
     html = news.length
       ? `<div class="fact-news">${news.map(archivePost).join("")}</div>`
@@ -733,7 +752,7 @@ function openNews(id) {
   const channelSub = item.channel_username ? `@${esc(item.channel_username)} · ` : "";
   newsModalTitle("flame", t("highlights.title"), "");
   showNewsModal(`
-    <article class="source-post">
+    <article class="source-post" data-item="${item.id}">
       <div class="post-head">
         ${avatar(item.channel_avatar, item.channel_title)}
         <div>
@@ -741,11 +760,12 @@ function openNews(id) {
           <div class="post-time"><i data-lucide="clock"></i>${channelSub}${fmtDateTime(item.posted_at)}</div>
         </div>
         <div class="post-actions">
+          ${item.text_html || item.merged_text ? textButtons(item) : ""}
           ${item.link ? `<a class="icon-btn post-link" href="${esc(item.link)}" target="_blank" rel="noopener noreferrer" title="${esc(t("post.open_tg"))}"><i data-lucide="external-link"></i></a>` : ""}
         </div>
       </div>
       ${media.length ? `<div class="source-media">${media.map(m => mediaTile(m, item.link)).join("")}</div>` : ""}
-      ${item.merged_text ? `<div class="post-text is-merged">${esc(item.merged_text)}</div>` : `<div class="post-text">${sanitize(item.text_html)}</div>`}
+      ${postText(item)}
       ${item.sources?.length > 1 ? alsoIn(item.sources.map(src => ({ channel: src.channel, link: src.link }))) : alsoIn(item.also_in)}
     </article>`);
   const card = $(`#feed > .post[data-item="${item.id}"]`);
@@ -990,10 +1010,11 @@ async function toggleTextMode(button) {
     await withBusy(button, async () => {
       spinner.classList.add("loading");
       try {
+        const base = item.archive ? `/api/archive/news/${item.newsId}` : `/api/items/${item.id}`;
         if (mode === "summary") {
-          item.summary = (await api("POST", `/api/items/${item.id}/summary`)).summary;
+          item.summary = (await api("POST", `${base}/summary`)).summary;
         } else {
-          item.translation = (await api("POST", `/api/items/${item.id}/translate`)).translation;
+          item.translation = (await api("POST", `${base}/translate`)).translation;
           item.translation_lang = LANG;
         }
       } finally {
@@ -1003,10 +1024,13 @@ async function toggleTextMode(button) {
     if (!hasModeText(item, mode)) return;
   }
   item.textMode = item.textMode === mode ? null : mode;
-  const card = button.closest(".post");
-  $(".post-text", card).outerHTML = postText(item);
-  for (const b of card.querySelectorAll("[data-text-mode]")) {
-    b.outerHTML = b.closest(".ai-menu") ? aiMenuText(item) : textButton(item, b.dataset.textMode, b.classList.contains("on-media"));
+  // The same news may be shown twice: in the feed and in the window.
+  for (const card of $$(`[data-item="${item.id}"]`)) {
+    const text = $(".post-text", card);
+    if (text) text.outerHTML = postText(item);
+    for (const b of card.querySelectorAll("[data-text-mode]")) {
+      b.outerHTML = b.closest(".ai-menu") ? aiMenuText(item) : textButton(item, b.dataset.textMode, b.classList.contains("on-media"));
+    }
   }
   icons();
 }
@@ -1124,6 +1148,7 @@ const dislike = { itemId: null, kind: null, token: 0, diagnosis: null, similar: 
 let refilterQueued = false;  // a fix was saved while the feed was being filtered: filter it again afterwards
 
 function findItem(id) {
+  if (String(id).startsWith("a")) return archiveItems.get(String(id));
   return state.current?.items.find(i => i.id === Number(id));
 }
 
@@ -2568,6 +2593,8 @@ function bind() {
   };
   $("#news-modal").onclick = e => {
     if (e.target.id === "news-modal" || e.target.closest("[data-close]")) return closeNews();
+    const action = e.target.closest("[data-text-mode], [data-ai-prompt]");
+    if (action) return action.dataset.textMode ? toggleTextMode(action) : copyAiPrompt(action);
     openMedia(e);
     const spoiler = e.target.closest(".spoiler");
     if (spoiler) spoiler.classList.add("open");

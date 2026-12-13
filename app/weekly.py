@@ -76,19 +76,32 @@ def day_runs(days: list[date]) -> list[tuple[date, date]]:
     return runs
 
 
-def _entries(since: datetime, until: datetime) -> list[str]:
-    """The period's unique news as prompt entries, in posting order."""
+def _entries(since: datetime, until: datetime) -> tuple[list[str], list[int]]:
+    """The period's unique news as prompt entries, in posting order, and their archive ids.
+
+    Each entry is numbered (#1, #2…): the AI cites the numbers, `ids[n - 1]` is the news of #n.
+    """
     p = _prompts()
     sources = {row["id"]: row["title"] for row in db.query("SELECT id, title FROM archive.sources")}
-    entries = []
+    entries, ids = [], []
     for row in archive.iter_texts(since, until, unique=True):
         text = SPACES_RE.sub(" ", row["text"] or "").strip()
         if len(text) < MIN_NEWS_CHARS:
             continue
         posted = datetime.fromtimestamp(row["posted_at"], settings.timezone).strftime("%d.%m")
-        head = p["weekly_entry"].format(date=posted, channel=sources.get(row["source_id"], "?"))
+        head = p["weekly_entry"].format(ref=len(ids) + 1, date=posted, channel=sources.get(row["source_id"], "?"))
         entries.append(f"{head}: {text[:settings.weekly_news_chars]}")
-    return entries
+        ids.append(row["id"])
+    return entries, ids
+
+
+def _cite_news(result: dict, ids: list[int]) -> dict:
+    """The news numbers of each fact (#n) turned into archive ids (`fact_news`); numbers out of range are dropped."""
+    for shift in result["shifts"]:
+        shift["fact_news"] = [
+            [ids[ref - 1] for ref in refs if 1 <= ref <= len(ids)] for refs in shift.pop("fact_refs", [])
+        ]
+    return result
 
 
 def _parts(entries: list[str], limit: int) -> list[list[str]]:
@@ -160,6 +173,41 @@ FACT_MIN_COMMON = 2
 FACT_NEWS_LIMIT = 3
 
 
+def news_by_ids(ids: list[int]) -> list[dict[str, Any]]:
+    """Archived news for the window of a fact, in the given order: text, channel, link, copies in other channels."""
+    if not ids:
+        return []
+    marks = ",".join("?" * len(ids))
+    found = db.query(
+        "SELECT n.id, n.message_id, n.posted_at, news_text(n.text_z) AS text, "
+        "s.tg_id, s.username, s.title, c.avatar FROM archive.news n "
+        "JOIN archive.sources s ON s.id = n.source_id LEFT JOIN channels c ON c.tg_id = s.tg_id "
+        f"WHERE n.id IN ({marks})",
+        tuple(ids),
+    )
+    copies = db.query(
+        "SELECT n.dup_of, n.message_id, s.tg_id, s.username, s.title FROM archive.news n "
+        f"JOIN archive.sources s ON s.id = n.source_id WHERE n.dup_of IN ({marks}) ORDER BY n.posted_at",
+        tuple(ids),
+    )
+    by_id = {row["id"]: row for row in found}
+    result = []
+    for news_id in dict.fromkeys(ids):
+        row = by_id.get(news_id)
+        if not row:
+            continue
+        also_in = [
+            {"channel": c["title"], "link": post_link(c, c["message_id"])}
+            for c in copies if c["dup_of"] == news_id and c["tg_id"] != row["tg_id"]
+        ]
+        result.append({
+            "id": news_id, "posted_at": row["posted_at"], "text": row["text"],
+            "channel_title": row["title"], "channel_username": row["username"], "channel_avatar": row["avatar"],
+            "link": post_link(row, row["message_id"]), "also_in": also_in,
+        })
+    return result
+
+
 def fact_news(fact: str, period_from: int, period_to: int, context: str = "") -> list[dict[str, Any]]:
     """The period's archived news that best match a fact (the shift's title in `context` breaks ties).
 
@@ -185,36 +233,7 @@ def fact_news(fact: str, period_from: int, period_to: int, context: str = "") ->
         if len(common) >= min(FACT_MIN_COMMON, len(words)) and share >= FACT_MIN_SHARE:
             scored.append((round(share, 2), len(context_words & news_words), row["views"] or 0, row["id"]))
     scored.sort(reverse=True)
-    ids = [s[3] for s in scored[:FACT_NEWS_LIMIT]]
-    if not ids:
-        return []
-    marks = ",".join("?" * len(ids))
-    found = db.query(
-        "SELECT n.id, n.message_id, n.posted_at, news_text(n.text_z) AS text, "
-        "s.tg_id, s.username, s.title, c.avatar FROM archive.news n "
-        "JOIN archive.sources s ON s.id = n.source_id LEFT JOIN channels c ON c.tg_id = s.tg_id "
-        f"WHERE n.id IN ({marks})",
-        tuple(ids),
-    )
-    copies = db.query(
-        "SELECT n.dup_of, n.message_id, s.tg_id, s.username, s.title FROM archive.news n "
-        f"JOIN archive.sources s ON s.id = n.source_id WHERE n.dup_of IN ({marks}) ORDER BY n.posted_at",
-        tuple(ids),
-    )
-    by_id = {row["id"]: row for row in found}
-    result = []
-    for news_id in ids:
-        row = by_id[news_id]
-        also_in = [
-            {"channel": c["title"], "link": post_link(c, c["message_id"])}
-            for c in copies if c["dup_of"] == news_id and c["tg_id"] != row["tg_id"]
-        ]
-        result.append({
-            "id": news_id, "posted_at": row["posted_at"], "text": row["text"],
-            "channel_title": row["title"], "channel_username": row["username"], "channel_avatar": row["avatar"],
-            "link": post_link(row, row["message_id"]), "also_in": also_in,
-        })
-    return result
+    return news_by_ids([s[3] for s in scored[:FACT_NEWS_LIMIT]])
 
 
 class WeeklyRunner:
@@ -289,7 +308,7 @@ class WeeklyRunner:
                 await self._load(missing)
                 self.loading = False
             since, until = period_bounds(date_from, date_to)
-            entries = _entries(since, until)
+            entries, ids = _entries(since, until)
             if not entries:
                 raise WeeklyNothingNew(t("weekly.no_news"))
             parts = _parts(entries, settings.weekly_part_chars)
@@ -308,7 +327,7 @@ class WeeklyRunner:
             notes = [n for n in await asyncio.gather(*(notes_of(part) for part in parts)) if n]
             if not notes:
                 raise WeeklyNothingNew(t("weekly.no_events"))
-            result = await self._shifts(notes, slots, profile)
+            result = _cite_news(await self._shifts(notes, slots, profile), ids)
             self.done += 1
             report = {"lang": get_lang(), **result}
             db.execute(

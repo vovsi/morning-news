@@ -597,6 +597,43 @@ async def items_translate(item_id: int):
     return {"item_id": item_id, "translation": translation}
 
 
+# LLM texts of archived news (the archive itself is append-only): by (news id, "summary" | language).
+ARCHIVE_TEXTS_MAX = 500
+archive_texts: dict[tuple[int, str], str] = {}
+
+
+async def _archive_llm_text(news_id: int, key: str, make) -> str:
+    cached = archive_texts.get((news_id, key))
+    if cached:
+        return cached
+    row = db.query_one(
+        "SELECT news_text(n.text_z) AS text, s.title FROM archive.news n "
+        "JOIN archive.sources s ON s.id = n.source_id WHERE n.id = ?",
+        (news_id,),
+    )
+    if not row:
+        raise HTTPException(404, t("api.item_not_found"))
+    if not (row["text"] or "").strip():
+        raise HTTPException(400, t("api.item_no_text"))
+    text = await make(row["text"], row["title"])
+    if len(archive_texts) >= ARCHIVE_TEXTS_MAX:
+        archive_texts.pop(next(iter(archive_texts)))
+    archive_texts[(news_id, key)] = text
+    return text
+
+
+@app.post("/api/archive/news/{news_id}/summary", summary="Short LLM summary of an archived news (cached in memory)")
+async def archive_news_summary(news_id: int):
+    summary = await _archive_llm_text(news_id, "summary", lambda text, channel: llm.summarize_post(text, channel))
+    return {"news_id": news_id, "summary": summary}
+
+
+@app.post("/api/archive/news/{news_id}/translate", summary="LLM translation of an archived news into the UI language")
+async def archive_news_translate(news_id: int):
+    translation = await _archive_llm_text(news_id, get_lang(), lambda text, channel: llm.translate_post(text))
+    return {"news_id": news_id, "translation": translation}
+
+
 @app.post("/api/filters/from_item", summary="Save a rule created from a news item and hide that item")
 async def filters_from_item(body: RuleFromItemIn):
     _check_kind(body.kind)
@@ -1052,9 +1089,15 @@ async def weekly_build(body: WeeklyIn):
 
 
 @app.get("/api/weekly/news", summary="The archived news behind a fact of a digest of a period")
-def weekly_news(fact: str, period_from: int, period_to: int, context: str = ""):
-    """Best matches of the fact's words among the period's unique news; `context` (the shift's title) breaks ties."""
-    return {"news": weekly.fact_news(fact, period_from, period_to, context)}
+def weekly_news(
+    ids: list[int] | None = Query(None),
+    fact: str = "", period_from: int = 0, period_to: int = 0, context: str = "",
+):
+    """The news cited by the AI (`ids`, digests built since facts carry them); without them, the best matches
+    of the fact's words among the period's unique news (`context`, the shift's title, breaks ties)."""
+    if ids:
+        return {"news": weekly.news_by_ids(ids[:weekly.FACT_NEWS_LIMIT])}
+    return {"news": weekly.fact_news(fact, period_from, period_to, context) if fact else []}
 
 
 @app.get("/api/archive/days", summary="Unique news per day of the archive, for the digest calendar")

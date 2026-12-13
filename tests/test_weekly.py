@@ -112,3 +112,19 @@ def test_fact_news_finds_the_news_of_a_fact():
         assert weekly.fact_news("Снятие бронирования начнется с 20 декабря", *period) == []
     finally:
         db.close()
+
+
+def test_facts_keep_the_numbers_of_their_news():
+    shift = {"title": "Сдвиг", "summary": "s", "week": "w", "month": "m", "year": "y", "personal": "", "actions": [],
+             "facts": [{"text": " «f1» ", "news": [3, "#7", 3, "x"]}, {"text": "", "news": [1]}, "f2",
+                       {"text": "f3", "news": [1, 2, 4, 5]}]}
+    result = asyncio.run(_service(json.dumps({"shifts": [shift], "noise": ""})).weekly_shifts("• событие (#3)"))
+    assert result["shifts"][0]["facts"] == ["f1", "f2", "f3"]
+    assert result["shifts"][0]["fact_refs"] == [[3, 7], [], [1, 2, 4]]
+
+
+def test_cited_numbers_become_archive_ids():
+    result = {"shifts": [{"title": "t", "facts": ["a", "b"], "fact_refs": [[1, 3, 9], [0, 2]]}]}
+    shift = weekly._cite_news(result, [101, 102, 103])["shifts"][0]
+    assert shift["fact_news"] == [[101, 103], [102]]
+    assert "fact_refs" not in shift
