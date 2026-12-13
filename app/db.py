@@ -41,6 +41,7 @@ class SettingKey:
     MORNING_WEEKLY_PERIOD = "morning_weekly_period"  # period of the morning run's digest: morning.WeeklyPeriod
     MODEL_SCOUT = "model_scout"            # JSON of the last new model check, see app/scout.py
     MODEL_SCOUT_DISMISSED = "model_scout_dismissed"  # JSON list of model ids the user hid from the candidates
+    MODEL_SCOUT_RAM_GB = "model_scout_ram_gb"  # memory of the computer LM Studio runs on, GB (unset = MODEL_SCOUT_MAX_GB env)
 
 
 class FastFilter:

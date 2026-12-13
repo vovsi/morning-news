@@ -29,6 +29,8 @@ TEXT_PIPELINES = ("text-generation", "image-text-to-text", "any-to-any")
 LIST_LIMIT = 100
 # A candidate has at least this share of the parameters of the model in use: a much smaller model is no upgrade.
 MIN_PARAMS_RATIO = 0.7
+# Share of the computer's memory a model may take: the rest is the system, other apps and the context.
+RAM_SHARE = 0.7
 # How often the background loop wakes up to see whether a check is due.
 LOOP_SLEEP_SECONDS = 6 * 3600
 
@@ -131,8 +133,27 @@ def candidate_of(model: dict, baseline: datetime, current: str | None) -> Candid
     )
 
 
+def ram_gb() -> float | None:
+    """Memory of the computer LM Studio runs on, as the user entered it."""
+    try:
+        value = float(db.get_setting(SettingKey.MODEL_SCOUT_RAM_GB) or 0)
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
+def set_ram_gb(value: float | None) -> None:
+    db.set_setting(SettingKey.MODEL_SCOUT_RAM_GB, f"{value:g}" if value and value > 0 else None)
+
+
+def max_gb() -> float:
+    """Largest model size: a share of the entered memory, else MODEL_SCOUT_MAX_GB."""
+    ram = ram_gb()
+    return round(ram * RAM_SHARE, 1) if ram else settings.model_scout_max_gb
+
+
 def fits(candidate: Candidate) -> bool:
-    return candidate.size_gb is not None and candidate.size_gb <= settings.model_scout_max_gb
+    return candidate.size_gb is not None and candidate.size_gb <= max_gb()
 
 
 def mark_installed(candidates: list[Candidate], local_ids: list[str]) -> None:
@@ -330,7 +351,7 @@ def rank(candidates: list[dict], current: str | None, baseline: str | None) -> l
             score += SCORE_POPULARITY_MAX * min(1.0, math.log10(downloads) / POPULARITY_FULL_LOG10)
         if downloads and downloads == most_downloads and len(candidates) > 1:
             pros.append(Reason.POPULAR)
-        if c.get("size_gb") and c["size_gb"] > settings.model_scout_max_gb * TIGHT_SHARE:
+        if c.get("size_gb") and c["size_gb"] > max_gb() * TIGHT_SHARE:
             score += SCORE_TIGHT
             cons.append(Reason.TIGHT)
         if c.get("moe") and c.get("active_b") is None:
@@ -359,7 +380,9 @@ def view(running: bool) -> dict[str, Any]:
         "dismissed": len(hidden),
         "running": running,
         "criteria": {
-            "max_gb": settings.model_scout_max_gb,
+            "max_gb": max_gb(),
+            "ram_gb": ram_gb(),
+            "ram_share": RAM_SHARE,
             "bits": settings.model_scout_bits,
             "max_active_b": settings.model_scout_max_active_b,
             "min_downloads": settings.model_scout_min_downloads,

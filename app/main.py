@@ -192,6 +192,11 @@ class ModelIn(BaseModel):
     model: str | None = None
 
 
+class ScoutRamIn(BaseModel):
+    # GB; empty = MODEL_SCOUT_MAX_GB from .env.
+    ram_gb: float | None = None
+
+
 class ScoutDismissIn(BaseModel):
     model_id: str
 
@@ -824,6 +829,14 @@ async def llm_scout():
 
 @app.post("/api/llm/scout/check", summary="Check Hugging Face for new models that likely suit this Mac better")
 async def llm_scout_check():
+    if not model_scout.running:
+        await scout_check()
+    return scout.view(model_scout.running)
+
+
+@app.put("/api/llm/scout/ram", summary="Set the computer's memory: the largest model size follows it, then check again")
+async def llm_scout_ram(body: ScoutRamIn):
+    scout.set_ram_gb(body.ram_gb)
     if not model_scout.running:
         await scout_check()
     return scout.view(model_scout.running)

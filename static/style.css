@@ -402,6 +402,8 @@ a.m.is-video { display: block; position: relative; cursor: pointer; }
 .scout-reasons .pro { color: var(--ok); }
 .scout-reasons .con { color: var(--warn); }
 .scout-order { margin-top: 12px; }
+.scout-ram label { font-weight: 600; }
+.scout-ram input { width: 110px; }
 .scout-item .title { white-space: normal; }
 .scout-facts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .side-tab .scout-count { margin-left: auto; }

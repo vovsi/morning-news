@@ -2064,6 +2064,12 @@ function renderScout(s) {
   box.innerHTML = `
     <h3><i data-lucide="sparkles"></i> ${esc(t("scout.title"))}</h3>
     <p class="muted">${esc(t("scout.hint", { gb: c.max_gb, bits: c.bits, active: c.max_active_b, downloads: c.min_downloads.toLocaleString(LOCALE), days: c.interval_days }))}</p>
+    <form class="row scout-ram" id="scout-ram">
+      <label for="scout-ram-input">${esc(t("scout.ram"))}</label>
+      <input type="number" id="scout-ram-input" min="4" max="1024" step="1" value="${c.ram_gb ?? ""}" placeholder="${esc(t("scout.ram_placeholder"))}">
+      <button class="btn" type="submit" ${s.running ? "disabled" : ""}><i data-lucide="save"></i>${esc(t("common.save"))}</button>
+      <span class="muted">${esc(c.ram_gb ? t("scout.ram_limit", { gb: c.max_gb, share: Math.round(c.ram_share * 100) }) : t("scout.ram_env", { gb: c.max_gb }))}</span>
+    </form>
     <div class="row" style="align-items:center">
       <button class="btn" id="scout-check" ${s.running ? "disabled" : ""}><i data-lucide="search"></i>${esc(t("scout.check"))}</button>
       <span class="muted">${status}</span>
@@ -2071,6 +2077,13 @@ function renderScout(s) {
     ${s.error ? `<div class="callout bad"><i data-lucide="circle-alert"></i><p>${esc(t("scout.error", { error: s.error }))}</p></div>` : ""}
     ${baseline}${list}
     ${s.dismissed ? `<p class="muted">${esc(t("scout.hidden", { n: s.dismissed }))}</p>` : ""}`;
+  $("#scout-ram").onsubmit = async e => {
+    e.preventDefault();
+    const value = Number($("#scout-ram-input").value) || null;
+    renderScout({ ...s, running: true, error: null });
+    try { renderScout(await api("PUT", "/api/llm/scout/ram", { ram_gb: value })); toast(t("scout.ram_saved"), "success"); }
+    catch (err) { toast(err.message, "error"); loadScout(); }
+  };
   $("#scout-check").onclick = async e => {
     renderScout({ ...s, running: true, error: null });
     try { renderScout(await api("POST", "/api/llm/scout/check")); }

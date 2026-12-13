@@ -127,3 +127,15 @@ def test_rank_without_a_model_in_use():
     ranked = scout.rank([cand("One"), cand("Two", downloads=900_000)], None, None)
     assert [c["family"] for c in ranked] == ["Two", "One"]
     assert all(scout.Reason.SAME_LINE not in c["pros"] for c in ranked)
+
+
+def test_max_size_follows_entered_memory():
+    db.set_setting(SettingKey.MODEL_SCOUT_RAM_GB, None)
+    assert scout.max_gb() == scout.settings.model_scout_max_gb
+    scout.set_ram_gb(16)
+    assert scout.ram_gb() == 16 and scout.max_gb() == 11.2
+    c = scout.candidate_of(hf("Qwen4-35B-A3B-MLX-4bit"), BASELINE, CURRENT)
+    c.size_gb = 20.4
+    assert not scout.fits(c)
+    scout.set_ram_gb(None)
+    assert scout.ram_gb() is None
