@@ -2023,6 +2023,8 @@ function scoutBadge(s) {
   if (n) tab.insertAdjacentHTML("beforeend", `<span class="badge accent scout-count" title="${esc(t("scout.title"))}">${n}</span>`);
 }
 
+const SCOUT_TIER_ICONS = { best: "trophy", try: "flask-conical", skip: "thumbs-down" };
+
 function scoutItem(c) {
   const facts = [
     c.size_gb != null ? t("scout.size", { n: c.size_gb }) : "",
@@ -2031,10 +2033,18 @@ function scoutItem(c) {
     t("scout.downloads", { n: c.downloads.toLocaleString(LOCALE) }),
     t("scout.released", { date: scoutDay(c.created_at) }),
   ].filter(Boolean).map(f => `<span class="badge">${esc(f)}</span>`).join("");
-  return `<div class="list-item scout-item">
+  const reasons = [
+    ...(c.pros || []).map(r => `<li class="pro"><i data-lucide="check"></i>${esc(t(`scout.reason.${r}`))}</li>`),
+    ...(c.cons || []).map(r => `<li class="con"><i data-lucide="triangle-alert"></i>${esc(t(`scout.reason.${r}`))}</li>`),
+  ].join("");
+  return `<div class="list-item scout-item tier-${c.tier}">
+    <div class="scout-rank" title="${esc(t("scout.score", { n: c.score }))}">${c.rank}</div>
     <div class="grow">
       <div class="title"><a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.family)}</a>
-        <span class="muted">MLX ${c.bits}bit</span>${c.installed ? ` <span class="badge ok">${esc(t("scout.installed"))}</span>` : ""}</div>
+        <span class="muted">MLX ${c.bits}bit</span>
+        <span class="badge scout-tier"><i data-lucide="${SCOUT_TIER_ICONS[c.tier]}"></i>${esc(t(`scout.tier.${c.tier}`))}</span>
+        ${c.installed ? `<span class="badge ok">${esc(t("scout.installed"))}</span>` : ""}</div>
+      ${reasons ? `<ul class="scout-reasons">${reasons}</ul>` : ""}
       <div class="scout-facts">${facts}</div>
     </div>
     <button class="btn small ghost" data-scout-dismiss="${esc(c.id)}" title="${esc(t("scout.dismiss_title"))}"><i data-lucide="eye-off"></i>${esc(t("scout.dismiss"))}</button>
@@ -2049,7 +2059,7 @@ function renderScout(s) {
   const status = s.running ? `<i data-lucide="loader-circle" class="spin"></i> ${esc(t("scout.checking"))}`
     : s.checked_at ? esc(t("scout.checked", { when: fmtDateTime(s.checked_at) })) : esc(t("scout.never"));
   const baseline = s.current && s.baseline ? `<p class="muted">${esc(t("scout.baseline", { model: s.current, date: scoutDay(s.baseline) }))}</p>` : "";
-  const list = s.candidates.length ? `<div class="list">${s.candidates.map(scoutItem).join("")}</div>`
+  const list = s.candidates.length ? `<p class="muted scout-order">${esc(t("scout.order"))}</p><div class="list">${s.candidates.map(scoutItem).join("")}</div>`
     : s.checked_at && !s.running ? `<p class="muted">${esc(t("scout.none"))}</p>` : "";
   box.innerHTML = `
     <h3><i data-lucide="sparkles"></i> ${esc(t("scout.title"))}</h3>

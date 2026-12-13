@@ -80,7 +80,7 @@ def test_fits_and_installed():
 def test_view_hides_dismissed():
     db.set_setting(SettingKey.MODEL_SCOUT, json.dumps({
         "checked_at": "2026-12-13T10:00:00+00:00", "error": None,
-        "candidates": [{"id": "a/One-MLX-4bit"}, {"id": "a/Two-MLX-4bit"}],
+        "candidates": [{"id": "a/One-MLX-4bit", "family": "One"}, {"id": "a/Two-MLX-4bit", "family": "Two"}],
     }))
     scout.dismiss("a/One-MLX-4bit")
     scout.dismiss("a/One-MLX-4bit")
@@ -96,3 +96,34 @@ def test_due():
     assert not s.due()
     db.set_setting(SettingKey.MODEL_SCOUT, json.dumps({"checked_at": "2026-01-01T00:00:00+00:00"}))
     assert s.due()
+
+
+def cand(family: str, *, size=20.0, total=35.0, active=3.0, moe=True, downloads=300_000, created="2026-06-01T00:00:00+00:00"):
+    return {"id": f"a/{family}-MLX-4bit", "family": family, "size_gb": size, "total_b": total, "active_b": active,
+            "moe": moe, "downloads": downloads, "created_at": created}
+
+
+def test_rank_best_first_with_reasons():
+    ranked = scout.rank([
+        cand("gemma-4-26B-A4B-it", size=15.6, total=26, active=4),
+        cand("Inkling-2-Mini", size=17.3, total=26.4, active=None, downloads=1_500_000, created="2026-11-24T00:00:00+00:00"),
+        cand("Qwen3.6-35B-A3B", created="2026-04-16T00:00:00+00:00"),
+        cand("gemma-4-26B-A4B-it-QAT", size=15.6, total=26, active=4),
+        cand("Qwen4-35B-A3B", size=32.2, downloads=1_000_000, created="2026-12-04T00:00:00+00:00"),
+    ], "qwen/qwen3.5-35b-a3b", "2026-02-13T08:16:26+00:00")
+    order = [c["family"] for c in ranked]
+    assert order == ["Qwen4-35B-A3B", "Qwen3.6-35B-A3B", "gemma-4-26B-A4B-it-QAT", "Inkling-2-Mini", "gemma-4-26B-A4B-it"]
+    assert [c["rank"] for c in ranked] == [1, 2, 3, 4, 5]
+    best, qat, twin = ranked[0], ranked[2], ranked[4]
+    assert best["tier"] == scout.Tier.BEST
+    assert {scout.Reason.SAME_LINE, scout.Reason.NOT_SMALLER, scout.Reason.NEWEST} <= set(best["pros"])
+    assert scout.Reason.TIGHT in best["cons"]
+    assert scout.Reason.QAT in qat["pros"] and scout.Reason.OTHER_LINE in qat["cons"]
+    assert scout.Reason.QAT_TWIN in twin["cons"] and twin["tier"] == scout.Tier.SKIP
+    assert scout.Reason.ACTIVE_UNKNOWN in ranked[3]["cons"]
+
+
+def test_rank_without_a_model_in_use():
+    ranked = scout.rank([cand("One"), cand("Two", downloads=900_000)], None, None)
+    assert [c["family"] for c in ranked] == ["Two", "One"]
+    assert all(scout.Reason.SAME_LINE not in c["pros"] for c in ranked)

@@ -7,6 +7,7 @@ only a test on the user's own news proves it.
 import asyncio
 import json
 import logging
+import math
 import re
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
@@ -237,6 +238,112 @@ def dismiss(model_id: str) -> None:
         db.set_setting(SettingKey.MODEL_SCOUT_DISMISSED, json.dumps(ids + [model_id]))
 
 
+class Reason:
+    """Why a candidate ranks higher (PRO) or lower (CON); the UI words them."""
+    SAME_LINE = "same_line"            # the line of the model in use, newer
+    OTHER_LINE = "other_line"          # another line: only a test on the user's news tells
+    NOT_SMALLER = "not_smaller"        # at least as many parameters as the model in use
+    SMALLER = "smaller"                # fewer parameters than the model in use
+    QAT = "qat"                        # trained for 4 bits: less quality lost to quantization
+    QAT_TWIN = "qat_twin"              # the QAT build of the same model is among the candidates and is better
+    NEWEST = "newest"                  # the newest of the candidates
+    POPULAR = "popular"                # the most downloaded of the candidates
+    TIGHT = "tight"                    # close to the memory limit
+    ACTIVE_UNKNOWN = "active_unknown"  # active parameters of the MoE are unknown
+
+
+class Tier:
+    BEST = "best"        # recommended
+    TRY = "try"          # worth a try
+    SKIP = "skip"        # not worth it
+
+
+# Score weights: a newer model of the same line matters most, then size, then QAT, recency and popularity.
+SCORE_SAME_LINE = 40
+SCORE_NOT_SMALLER = 15
+SCORE_SMALLER = -10
+SCORE_QAT = 10
+SCORE_QAT_TWIN = -25
+SCORE_RECENCY_MAX = 15
+SCORE_POPULARITY_MAX = 10
+SCORE_TIGHT = -10
+SCORE_ACTIVE_UNKNOWN = -10
+# A model is tight on memory above this share of MODEL_SCOUT_MAX_GB.
+TIGHT_SHARE = 0.85
+# 10 million downloads a month = the full popularity score.
+POPULARITY_FULL_LOG10 = 7
+TIER_BEST_FROM = 50
+TIER_TRY_FROM = 0
+
+QAT_RE = re.compile(r"-?qat", re.I)
+
+
+def _line(name: str) -> str:
+    """Model line: 'Qwen4-35B-A3B' and 'qwen3.5-35b-a3b' → 'qwen'."""
+    found = re.match(r"[a-z]+", name.lower())
+    return found[0] if found else ""
+
+
+def rank(candidates: list[dict], current: str | None, baseline: str | None) -> list[dict]:
+    """Candidates best first, each with a score, a tier and the reasons for it."""
+    if not candidates:
+        return []
+    current_name = local_name(current) if current else None
+    current_b = params_of_name(current_name) if current_name else None
+    start = _parse_date(baseline)
+    created = {c["id"]: _parse_date(c.get("created_at")) for c in candidates}
+    dates = [d for d in created.values() if d]
+    newest = max(dates) if dates else None
+    span = (datetime.now(timezone.utc) - start).total_seconds() if start else 0
+    most_downloads = max(c.get("downloads") or 0 for c in candidates)
+    qat_builds = {_norm(QAT_RE.sub("", c["family"])) for c in candidates if QAT_RE.search(c["family"])}
+    ranked = []
+    for c in candidates:
+        score, pros, cons = 0.0, [], []
+        if current_name:
+            if _line(c["family"]) == _line(current_name):
+                score += SCORE_SAME_LINE
+                pros.append(Reason.SAME_LINE)
+            else:
+                cons.append(Reason.OTHER_LINE)
+        total = c.get("total_b")
+        if current_b and total:
+            if total >= current_b:
+                score += SCORE_NOT_SMALLER
+                pros.append(Reason.NOT_SMALLER)
+            else:
+                score += SCORE_SMALLER
+                cons.append(Reason.SMALLER)
+        if QAT_RE.search(c["family"]):
+            score += SCORE_QAT
+            pros.append(Reason.QAT)
+        elif _norm(c["family"]) in qat_builds:
+            score += SCORE_QAT_TWIN
+            cons.append(Reason.QAT_TWIN)
+        date = created[c["id"]]
+        if date and start and span > 0:
+            score += SCORE_RECENCY_MAX * max(0.0, min(1.0, (date - start).total_seconds() / span))
+        if date and date == newest and len(candidates) > 1:
+            pros.append(Reason.NEWEST)
+        downloads = c.get("downloads") or 0
+        if downloads:
+            score += SCORE_POPULARITY_MAX * min(1.0, math.log10(downloads) / POPULARITY_FULL_LOG10)
+        if downloads and downloads == most_downloads and len(candidates) > 1:
+            pros.append(Reason.POPULAR)
+        if c.get("size_gb") and c["size_gb"] > settings.model_scout_max_gb * TIGHT_SHARE:
+            score += SCORE_TIGHT
+            cons.append(Reason.TIGHT)
+        if c.get("moe") and c.get("active_b") is None:
+            score += SCORE_ACTIVE_UNKNOWN
+            cons.append(Reason.ACTIVE_UNKNOWN)
+        tier = Tier.BEST if score >= TIER_BEST_FROM else Tier.TRY if score >= TIER_TRY_FROM else Tier.SKIP
+        ranked.append({**c, "score": round(score), "tier": tier, "pros": pros, "cons": cons})
+    ranked.sort(key=lambda c: c["score"], reverse=True)
+    for n, c in enumerate(ranked, 1):
+        c["rank"] = n
+    return ranked
+
+
 def view(running: bool) -> dict[str, Any]:
     """State for the UI: the last check without the candidates the user dismissed."""
     state = load()
@@ -248,7 +355,7 @@ def view(running: bool) -> dict[str, Any]:
         "current": state.get("current"),
         "baseline": state.get("baseline"),
         "baseline_repo": state.get("baseline_repo"),
-        "candidates": candidates,
+        "candidates": rank(candidates, state.get("current"), state.get("baseline")),
         "dismissed": len(hidden),
         "running": running,
         "criteria": {
