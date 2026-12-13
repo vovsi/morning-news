@@ -380,6 +380,12 @@ a.m.is-video { display: block; position: relative; cursor: pointer; }
 .list-item .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list-item .sub { font-size: 13px; color: var(--muted); }
 .filter-item { align-items: flex-start; }
+.scout { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--border); }
+.scout h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+.scout-item { align-items: flex-start; }
+.scout-item .title { white-space: normal; }
+.scout-facts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.side-tab .scout-count { margin-left: auto; }
 .filter-item .rule { font-weight: 600; }
 .filter-item .source { font-size: 13px; color: var(--muted); margin-top: 4px; display: flex; gap: 6px; }
 .filter-item .source svg.lucide { width: 14px; height: 14px; margin-top: 3px; }

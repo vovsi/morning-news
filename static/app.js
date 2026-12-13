@@ -1991,7 +1991,9 @@ async function renderLLM() {
     <div class="field">
       <label class="switch"><input type="checkbox" id="llm-fast" ${s.fast_filter ? "checked" : ""}><span class="slider"></span>${esc(t("llm.fast"))}</label>
       <p class="muted">${esc(t("llm.fast_hint", { n: s.fast_post_chars }))}</p>
-    </div>` : `<div class="row"><button class="btn" id="llm-refresh"><i data-lucide="refresh-cw"></i>${esc(t("llm.check_again"))}</button></div>`}`;
+    </div>` : `<div class="row"><button class="btn" id="llm-refresh"><i data-lucide="refresh-cw"></i>${esc(t("llm.check_again"))}</button></div>`}
+    <div id="llm-scout" class="scout"></div>`;
+  loadScout();
   $("#llm-refresh").onclick = () => { renderLLM(); refreshStatus(); };
   if ($("#llm-model")) {
     $("#llm-model").onchange = async e => {
@@ -2007,6 +2009,73 @@ async function renderLLM() {
     };
   }
   icons();
+}
+
+/* ---------------- settings: LLM → new model scout ---------------- */
+
+const scoutDay = iso => new Date(iso).toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "numeric" });
+
+/* Number of new model candidates on the "LM Studio" settings tab. */
+function scoutBadge(s) {
+  const tab = $('.side-tab[data-panel="llm"]');
+  $(".scout-count", tab)?.remove();
+  const n = s?.candidates?.length || 0;
+  if (n) tab.insertAdjacentHTML("beforeend", `<span class="badge accent scout-count" title="${esc(t("scout.title"))}">${n}</span>`);
+}
+
+function scoutItem(c) {
+  const facts = [
+    c.size_gb != null ? t("scout.size", { n: c.size_gb }) : "",
+    c.total_b != null ? t("scout.params", { n: c.total_b }) : "",
+    c.moe ? (c.active_b != null ? t("scout.active", { n: c.active_b }) : t("scout.moe")) : t("scout.dense"),
+    t("scout.downloads", { n: c.downloads.toLocaleString(LOCALE) }),
+    t("scout.released", { date: scoutDay(c.created_at) }),
+  ].filter(Boolean).map(f => `<span class="badge">${esc(f)}</span>`).join("");
+  return `<div class="list-item scout-item">
+    <div class="grow">
+      <div class="title"><a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.family)}</a>
+        <span class="muted">MLX ${c.bits}bit</span>${c.installed ? ` <span class="badge ok">${esc(t("scout.installed"))}</span>` : ""}</div>
+      <div class="scout-facts">${facts}</div>
+    </div>
+    <button class="btn small ghost" data-scout-dismiss="${esc(c.id)}" title="${esc(t("scout.dismiss_title"))}"><i data-lucide="eye-off"></i>${esc(t("scout.dismiss"))}</button>
+  </div>`;
+}
+
+function renderScout(s) {
+  const box = $("#llm-scout");
+  scoutBadge(s);
+  if (!box) return;
+  const c = s.criteria;
+  const status = s.running ? `<i data-lucide="loader-circle" class="spin"></i> ${esc(t("scout.checking"))}`
+    : s.checked_at ? esc(t("scout.checked", { when: fmtDateTime(s.checked_at) })) : esc(t("scout.never"));
+  const baseline = s.current && s.baseline ? `<p class="muted">${esc(t("scout.baseline", { model: s.current, date: scoutDay(s.baseline) }))}</p>` : "";
+  const list = s.candidates.length ? `<div class="list">${s.candidates.map(scoutItem).join("")}</div>`
+    : s.checked_at && !s.running ? `<p class="muted">${esc(t("scout.none"))}</p>` : "";
+  box.innerHTML = `
+    <h3><i data-lucide="sparkles"></i> ${esc(t("scout.title"))}</h3>
+    <p class="muted">${esc(t("scout.hint", { gb: c.max_gb, bits: c.bits, active: c.max_active_b, downloads: c.min_downloads.toLocaleString(LOCALE), days: c.interval_days }))}</p>
+    <div class="row" style="align-items:center">
+      <button class="btn" id="scout-check" ${s.running ? "disabled" : ""}><i data-lucide="search"></i>${esc(t("scout.check"))}</button>
+      <span class="muted">${status}</span>
+    </div>
+    ${s.error ? `<div class="callout bad"><i data-lucide="circle-alert"></i><p>${esc(t("scout.error", { error: s.error }))}</p></div>` : ""}
+    ${baseline}${list}
+    ${s.dismissed ? `<p class="muted">${esc(t("scout.hidden", { n: s.dismissed }))}</p>` : ""}`;
+  $("#scout-check").onclick = async e => {
+    renderScout({ ...s, running: true, error: null });
+    try { renderScout(await api("POST", "/api/llm/scout/check")); }
+    catch (err) { toast(err.message, "error"); loadScout(); }
+  };
+  $$("[data-scout-dismiss]", box).forEach(b => b.onclick = async () => {
+    try { renderScout(await api("POST", "/api/llm/scout/dismiss", { model_id: b.dataset.scoutDismiss })); toast(t("scout.dismissed"), "success"); }
+    catch (err) { toast(err.message, "error"); }
+  });
+  icons();
+}
+
+async function loadScout() {
+  try { renderScout(await api("GET", "/api/llm/scout")); }
+  catch (e) { const box = $("#llm-scout"); if (box) box.innerHTML = `<div class="callout bad"><i data-lucide="circle-alert"></i><p>${esc(e.message)}</p></div>`; }
 }
 
 /* ---------------- settings: morning run ---------------- */
@@ -2719,6 +2788,7 @@ async function init() {
   const [view, panel] = location.hash.replace("#", "").split("/");
   showView(["settings", "outages", "chats", "digest"].includes(view) ? view : "feed", panel);
   const s = await refreshStatus();
+  api("GET", "/api/llm/scout").then(scoutBadge).catch(() => {});
   try {
     await resendPendingSeen();
     await loadDigests();

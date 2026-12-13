@@ -17,6 +17,17 @@ def _int(name: str, default: int) -> int:
         return default
 
 
+def _float(name: str, default: float) -> float:
+    try:
+        return float(_env(name, str(default)))
+    except ValueError:
+        return default
+
+
+def _list(name: str, default: str) -> tuple[str, ...]:
+    return tuple(x.strip() for x in _env(name, default).split(",") if x.strip())
+
+
 def _time(name: str, default: str) -> time:
     try:
         return time.fromisoformat(_env(name, default))
@@ -90,6 +101,21 @@ class Settings:
     morning_from: time = _time("MORNING_FROM", "07:00")
     # Called with POST when a morning run starts, so an app (e.g. Uvula) starts reading the progress file. Empty = off.
     progress_webhook_url: str = _env("PROGRESS_WEBHOOK_URL")
+
+    # New model scout (settings → LM Studio): weekly look at Hugging Face for models that likely suit this Mac better.
+    # Authors whose MLX models are looked at, comma-separated.
+    model_scout_authors: tuple[str, ...] = _list("MODEL_SCOUT_AUTHORS", "lmstudio-community")
+    # Largest model file size, GB: memory minus room for the system and the context (34 for a 48 GB Mac).
+    model_scout_max_gb: float = _float("MODEL_SCOUT_MAX_GB", 34)
+    # Quantization looked at (4 = the size and speed of the usual Q4 model).
+    model_scout_bits: int = _int("MODEL_SCOUT_BITS", 4)
+    # Speed: parameters working per token at most, billions (active ones for MoE, all for a dense model).
+    model_scout_max_active_b: float = _float("MODEL_SCOUT_MAX_ACTIVE_B", 10)
+    # Popularity: downloads in the last 30 days at least.
+    model_scout_min_downloads: int = _int("MODEL_SCOUT_MIN_DOWNLOADS", 10000)
+    model_scout_interval_days: int = max(1, _int("MODEL_SCOUT_INTERVAL_DAYS", 7))
+    # How far back to look when the release date of the model in use is unknown.
+    model_scout_lookback_days: int = max(1, _int("MODEL_SCOUT_LOOKBACK_DAYS", 180))
 
     @property
     def media_dir(self) -> Path:

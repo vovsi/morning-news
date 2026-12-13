@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import archive, chats, db, feedback, morning, outages, profile as user_info, weekly
+from . import archive, chats, db, feedback, morning, outages, profile as user_info, scout, weekly
 from .config import settings
 from .db import (
     ChannelState, Decision, DigestStatus, FastFilter, ItemRestored, PeerKind, RuleKind, RuleState, SettingKey, Utility,
@@ -35,13 +35,38 @@ runner = DigestRunner(telegram, llm)
 weekly_runner = weekly.WeeklyRunner(llm, telegram)
 chats_runner = chats.ChatsRunner(llm, telegram)
 morning_runner = morning.MorningRunner(runner, weekly_runner, chats_runner, telegram, llm)
+model_scout = scout.ModelScout()
+
+
+async def scout_check() -> dict:
+    """Check Hugging Face for new models against the model in use and the models LM Studio already has."""
+    try:
+        local = [m["id"] for m in await llm.models()]
+        current = await llm.current_model()
+    except LLMError:
+        local, current = [], db.get_setting(SettingKey.LLM_MODEL) or settings.lmstudio_model or None
+    return await model_scout.check(current, local)
+
+
+async def scout_loop() -> None:
+    """Background: a new model check once in MODEL_SCOUT_INTERVAL_DAYS."""
+    while True:
+        try:
+            if model_scout.due() and not model_scout.running:
+                await scout_check()
+        except Exception:  # the loop must survive anything, the next wake-up tries again
+            log.exception("model scout loop")
+        await asyncio.sleep(scout.LOOP_SLEEP_SECONDS)
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     db.connect()
     settings.media_dir.mkdir(parents=True, exist_ok=True)
+    scout_task = asyncio.create_task(scout_loop())
     yield
+    scout_task.cancel()
+    await model_scout.close()
     await runner.cancel()
     await morning_runner.cancel()
     await telegram.disconnect()
@@ -165,6 +190,10 @@ class FastFilterIn(BaseModel):
 
 class ModelIn(BaseModel):
     model: str | None = None
+
+
+class ScoutDismissIn(BaseModel):
+    model_id: str
 
 
 class OutageChannelIn(BaseModel):
@@ -786,6 +815,24 @@ async def llm_model(body: ModelIn):
 async def llm_fast_filter(body: FastFilterIn):
     db.set_setting(SettingKey.FAST_FILTER, FastFilter.ON if body.enabled else None)
     return await llm.status()
+
+
+@app.get("/api/llm/scout", summary="New model candidates from the last check of Hugging Face")
+async def llm_scout():
+    return scout.view(model_scout.running)
+
+
+@app.post("/api/llm/scout/check", summary="Check Hugging Face for new models that likely suit this Mac better")
+async def llm_scout_check():
+    if not model_scout.running:
+        await scout_check()
+    return scout.view(model_scout.running)
+
+
+@app.post("/api/llm/scout/dismiss", summary="Hide a model from the new model candidates")
+async def llm_scout_dismiss(body: ScoutDismissIn):
+    scout.dismiss(body.model_id.strip())
+    return scout.view(model_scout.running)
 
 
 # ---------- outages ----------

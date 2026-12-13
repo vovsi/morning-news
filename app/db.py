@@ -39,6 +39,8 @@ class SettingKey:
     MORNING_LANG = "morning_lang"          # UI language the morning run's AI answers in
     MORNING_STEPS = "morning_steps"        # steps of the morning run, comma-separated (unset = morning.Step.DEFAULT)
     MORNING_WEEKLY_PERIOD = "morning_weekly_period"  # period of the morning run's digest: morning.WeeklyPeriod
+    MODEL_SCOUT = "model_scout"            # JSON of the last new model check, see app/scout.py
+    MODEL_SCOUT_DISMISSED = "model_scout_dismissed"  # JSON list of model ids the user hid from the candidates
 
 
 class FastFilter:
