@@ -626,7 +626,7 @@ function renderWeekly() {
     });
     parts.push(`<div class="weekly-meta"><span class="muted">${esc(meta)}</span></div>`);
     parts.push(report.shifts.map((x, n) => `<section class="weekly-shift">
-      <h4><span class="weekly-n">${n + 1}</span><span>${esc(x.title)}</span></h4>
+      <h4><span class="weekly-n">${n + 1}</span><span>${esc(x.title)}</span>${x.facts?.length ? `<button class="btn small ghost text-btn weekly-ai" type="button" data-shift-ai="${n}" title="${esc(t("weekly.ai_prompt_hint"))}"><i data-lucide="clipboard-copy"></i><span>${esc(t("post.ai_prompt"))}</span></button>` : ""}</h4>
       ${x.summary ? `<p class="weekly-summary">${esc(x.summary)}</p>` : ""}
       ${x.facts?.length ? `<ul class="weekly-facts">${x.facts.map((f, i) => `<li><button class="weekly-fact" data-fact="${n}/${i}" aria-haspopup="dialog" title="${esc(t("weekly.fact_open"))}">${esc(f)}</button></li>`).join("")}</ul>` : ""}
       <div class="weekly-impact">
@@ -666,7 +666,9 @@ function bindDigestView() {
     const saved = e.target.closest("[data-saved]");
     if (saved) return setRange(...saved.dataset.saved.split("/"), true, true);
     const fact = e.target.closest("[data-fact]");
-    if (fact) openFact(...fact.dataset.fact.split("/").map(Number));
+    if (fact) return openFact(...fact.dataset.fact.split("/").map(Number));
+    const ai = e.target.closest("[data-shift-ai]");
+    if (ai && !ai.disabled) copyShiftPrompt(ai);
   });
 }
 
@@ -742,6 +744,46 @@ async function openFact(shiftIndex, factIndex) {
   }
   if (token !== factToken || $("#news-modal").classList.contains("hidden")) return;
   showNewsModal(html);
+}
+
+/* "Copy for AI" on a point of the digest: a prompt with the point and all the news behind its facts. */
+async function shiftNews(report, shift) {
+  if (shift.newsCache) return shift.newsCache;
+  const lists = await Promise.all(shift.facts.map((fact, i) => {
+    const ids = shift.fact_news?.[i] || [];
+    const q = ids.length ? new URLSearchParams(ids.map(id => ["ids", id]))
+      : new URLSearchParams({ fact, context: shift.title, period_from: report.period_from, period_to: report.period_to });
+    return api("GET", `/api/weekly/news?${q}`).then(r => r.news);
+  }));
+  const seen = new Set();
+  shift.newsCache = lists.flat().filter(news => !seen.has(news.id) && seen.add(news.id));
+  return shift.newsCache;
+}
+
+function shiftPrompt(shift, news) {
+  const head = [shift.title, shift.summary].filter(Boolean).join("\n");
+  const body = news.map((x, i) => {
+    const source = [x.channel_title, fmtDateTime(new Date(x.posted_at * 1000).toISOString()), x.link].filter(Boolean).join(" · ");
+    return `[${i + 1}] ${source}\n"""\n${(x.text || "").trim()}\n"""`;
+  }).join("\n\n");
+  return t("weekly.ai_prompt_text", { topic: head, news: body });
+}
+
+async function copyShiftPrompt(button) {
+  const report = weekly.data?.report;
+  const shift = report?.shifts[Number(button.dataset.shiftAi)];
+  if (!shift) return;
+  await withBusy(button, async () => {
+    button.classList.add("loading");
+    try {
+      const news = await shiftNews(report, shift);
+      if (!news.length) throw new Error(t("weekly.fact_none"));
+      await copyText(shiftPrompt(shift, news));
+      toast(t("ai_prompt.copied"), "success");
+    } finally {
+      button.classList.remove("loading");
+    }
+  });
 }
 
 /* The full news in a window; opening it counts as reading it. */

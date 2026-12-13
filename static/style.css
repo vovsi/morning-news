@@ -592,6 +592,7 @@ a.m.is-video { display: block; position: relative; cursor: pointer; }
   flex-shrink: 0; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
   background: var(--accent); color: #fff; font-size: 14px; font-weight: 700;
 }
+.weekly-shift h4 .weekly-ai { margin-left: auto; flex-shrink: 0; font-size: 13px; }
 .weekly-summary { margin: 0 0 8px; }
 .weekly-facts { margin: 0 0 12px; padding-left: 20px; font-size: 14px; color: var(--muted); }
 .weekly-facts li { margin: 2px 0; }
