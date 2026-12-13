@@ -455,9 +455,12 @@ class TelegramService:
         async def one(msg: Message) -> dict[str, str] | None:
             async with self._download_slots:
                 try:
-                    saved, kind = await self._download_one(client, msg, target_dir)
+                    # A file in another DC can wait for an answer forever and hold the whole digest.
+                    saved, kind = await asyncio.wait_for(
+                        self._download_one(client, msg, target_dir), settings.tg_timeout,
+                    )
                 except Exception as e:
-                    log.warning("media download failed for %s/%s: %s", post.channel["title"], msg.id, e)
+                    log.warning("media download failed for %s/%s: %r", post.channel["title"], msg.id, e)
                     return None
             if not saved:
                 return None
