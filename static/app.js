@@ -941,6 +941,21 @@ function mediaTile(m, postLink, withBadge = false) {
   return `<div class="m" data-full="${esc(m.url)}">${img}${badge}</div>`;
 }
 
+/* With no picture left the "AI" and "Translate" buttons move from over the pictures to the header. */
+function dropBrokenMedia(img) {
+  const media = img.closest(".post-media");
+  img.closest(".m").remove();
+  if (media.querySelector(".m")) return;
+  const card = media.closest("[data-item]");
+  const item = card && findItem(card.dataset.item);
+  const actions = media.querySelector(".media-actions");
+  media.remove();
+  if (item && actions) {
+    $(".post-actions", card)?.insertAdjacentHTML("afterbegin", textButtons(item));
+    icons();
+  }
+}
+
 function openLightbox(el) {
   $("#lightbox img").src = el.dataset.full;
   $("#lightbox").classList.remove("hidden");
@@ -2737,6 +2752,13 @@ function bind() {
   // One video plays at a time.
   document.addEventListener("play", e => {
     document.querySelectorAll("video").forEach(v => { if (v !== e.target) v.pause(); });
+  }, true);
+  // A picture of the post: until it loads its tile keeps room for the buttons over it; a broken one goes away.
+  document.addEventListener("load", e => {
+    if (e.target.matches?.(".post-media .m img")) e.target.closest(".m").classList.add("loaded");
+  }, true);
+  document.addEventListener("error", e => {
+    if (e.target.matches?.(".post-media .m img")) dropBrokenMedia(e.target);
   }, true);
   document.onkeydown = e => {
     if (e.key === "Escape") {
