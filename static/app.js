@@ -2119,8 +2119,8 @@ async function loadScout() {
 
 /* ---------------- settings: morning run ---------------- */
 
-const MORNING_STEP_ICONS = { digest: "newspaper", weekly: "calendar-range", outages: "zap", chats: "messages-square" };
-const MORNING_STEPS = ["digest", "weekly", "outages", "chats"];
+const MORNING_STEP_ICONS = { digest: "newspaper", weekly: "calendar-range", outages: "zap", chats: "messages-square", watch: "radar" };
+const MORNING_STEPS = ["digest", "weekly", "outages", "chats", "watch"];
 const MORNING_PERIODS = ["yesterday", "since_yesterday", "3d", "7d", "30d", "this_week", "last_week"];
 const morningUi = { timer: null };
 

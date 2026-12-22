@@ -34,9 +34,9 @@ llm = LLMService()
 runner = DigestRunner(telegram, llm)
 weekly_runner = weekly.WeeklyRunner(llm, telegram)
 chats_runner = chats.ChatsRunner(llm, telegram)
-morning_runner = morning.MorningRunner(runner, weekly_runner, chats_runner, telegram, llm)
-model_scout = scout.ModelScout()
 watch_runner = watch.WatchRunner(llm)
+morning_runner = morning.MorningRunner(runner, weekly_runner, chats_runner, watch_runner, telegram, llm)
+model_scout = scout.ModelScout()
 
 
 async def scout_check() -> dict:
@@ -238,7 +238,7 @@ class MorningSettingsIn(BaseModel):
     enabled: bool
     # Local time HH:MM: the run starts on the first unlock of the Mac after it.
     time: str
-    # Steps to run: digest (the feed), weekly (the digest of a period), outages, chats. Empty = kept.
+    # Steps to run: digest (the feed), weekly (the digest of a period), outages, chats, watch. Empty = kept.
     steps: list[str] | None = None
     # Period of the weekly step: yesterday, since_yesterday (up to now), 3d, 7d, 30d (full days up to yesterday), this_week, last_week. Empty = kept.
     weekly_period: str | None = None

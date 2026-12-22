@@ -7,7 +7,7 @@ from datetime import date, datetime
 import httpx
 import pytest
 
-from app import db, morning
+from app import db, morning, watch
 from app.config import settings
 from app.db import ChannelState, DigestStatus, MorningEnabled, PeerKind, SettingKey
 from app.digest import Phase, Progress
@@ -93,7 +93,7 @@ class FakeWeekly:
 def database(monkeypatch):
     set_lang(Lang.RU)
     db.connect()
-    for table in ("channels", "chat_sources", "outage_channels"):
+    for table in ("channels", "chat_sources", "outage_channels", "watch_items"):
         db.execute(f"DELETE FROM {table}")
     db.execute("DELETE FROM settings")
     db.set_setting(SettingKey.MORNING_ENABLED, MorningEnabled.ON)
@@ -104,9 +104,9 @@ def database(monkeypatch):
     db.close()
 
 
-def runner(log=None, telegram=None, weekly=None) -> MorningRunner:
+def runner(log=None, telegram=None, weekly=None, watching=None) -> MorningRunner:
     log = [] if log is None else log
-    return MorningRunner(FakeDigest(log), weekly or FakeWeekly(log), FakeChats(log), telegram or FakeTelegram(), FakeLLM())
+    return MorningRunner(FakeDigest(log), weekly or FakeWeekly(log), FakeChats(log), watching or watch.WatchRunner(None), telegram or FakeTelegram(), FakeLLM())
 
 
 def test_off_by_default_until_turned_on():
@@ -224,7 +224,7 @@ def test_chats_with_nothing_new_are_done_not_failed():
     )
     log: list = []
     r = MorningRunner(
-        FakeDigest(log), FakeWeekly(log), FakeChats(log, "no new messages", nothing_new=True), FakeTelegram(), FakeLLM(),
+        FakeDigest(log), FakeWeekly(log), FakeChats(log, "no new messages", nothing_new=True), watch.WatchRunner(None), FakeTelegram(), FakeLLM(),
     )
 
     async def run():
@@ -294,3 +294,37 @@ def test_no_steps_and_unknown_ones_are_refused():
 ])
 def test_digest_period_dates(period, expected):
     assert morning.period_dates(period, date(2026, 12, 10)) == expected
+
+
+def run_watch_step(monkeypatch, status="not_yet", error=None):
+    async def check(self, http, text):
+        if error:
+            raise watch.WatchError(error)
+        return {"status": status, "answer": "", "when": "", "sources": [{"title": "x"}], "queries": [], "web_error": None}
+
+    monkeypatch.setattr(watch.WatchRunner, "check", check)
+    morning.save_settings(True, "07:00", [Step.WATCH])
+    r = runner()
+
+    async def run():
+        await r.start(force=True)
+        await r._task
+
+    asyncio.run(run())
+    step = r.progress.steps[0]
+    return step.status, step.note or step.error, step.processed
+
+
+def test_watch_step(monkeypatch):
+    assert run_watch_step(monkeypatch)[0] == StepStatus.SKIPPED
+    watch.add("Season 3")
+    watch.add("Season 4")
+    assert run_watch_step(monkeypatch, error="down")[:2] == (StepStatus.FAILED, "down")
+    assert run_watch_step(monkeypatch) == (StepStatus.DONE, None, 2)
+    assert run_watch_step(monkeypatch)[:2] == (StepStatus.DONE, "Сегодня всё уже проверено")
+
+
+def test_watch_step_with_everything_finished(monkeypatch):
+    watch.add("Season 3")
+    run_watch_step(monkeypatch, "happened")
+    assert run_watch_step(monkeypatch)[:2] == (StepStatus.DONE, "Всё уже случилось, проверять нечего")

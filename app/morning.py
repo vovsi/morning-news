@@ -1,5 +1,5 @@
 """Morning run: the chosen steps one after another, once a day — feed "Get news", the digest of a period,
-outages "Analyze" and talks "Build".
+outages "Analyze", talks "Build" and watch "Find out".
 
 Started by the Mac agent (mac/) when the Mac is unlocked in the morning. While it runs, a short
 progress file (data/morning_progress.json) is rewritten every second for other apps to show.
@@ -15,7 +15,7 @@ from typing import Any
 
 import httpx
 
-from . import db, outages, weekly
+from . import db, outages, watch, weekly
 from .config import settings
 from .chats import Phase as ChatsPhase
 from .db import ChannelState, DigestStatus, MorningEnabled, SettingKey
@@ -40,7 +40,8 @@ class Step:
     WEEKLY = "weekly"    # the digest of a period (WeeklyPeriod)
     OUTAGES = "outages"
     CHATS = "chats"
-    ALL = (DIGEST, WEEKLY, OUTAGES, CHATS)  # the order they run in
+    WATCH = "watch"
+    ALL = (DIGEST, WEEKLY, OUTAGES, CHATS, WATCH)  # the order they run in
     DEFAULT = (DIGEST, OUTAGES, CHATS)
 
 
@@ -281,10 +282,11 @@ def write_progress(snapshot: dict[str, Any]) -> None:
 
 
 class MorningRunner:
-    def __init__(self, digest_runner, weekly_runner, chats_runner, telegram, llm) -> None:
+    def __init__(self, digest_runner, weekly_runner, chats_runner, watch_runner, telegram, llm) -> None:
         self.digest = digest_runner
         self.weekly = weekly_runner
         self.chats = chats_runner
+        self.watch = watch_runner
         self.telegram = telegram
         self.llm = llm
         self.progress = MorningProgress()
@@ -347,6 +349,7 @@ class MorningRunner:
     async def _run(self) -> None:
         jobs = {
             Step.DIGEST: self._digest, Step.WEEKLY: self._weekly, Step.OUTAGES: self._outages, Step.CHATS: self._chats,
+            Step.WATCH: self._watch,
         }
         writer = asyncio.create_task(self._write_loop())
         try:
@@ -461,3 +464,24 @@ class MorningRunner:
             raise NothingNew(state["error"])
         if state["error"]:
             raise RuntimeError(state["error"])
+
+    async def _watch(self, step: StepProgress) -> None:
+        known = watch.items()
+        if not known:
+            raise SkipStep()
+        if not self.watch.running:  # else a check started by hand is waited for
+            if all(item["finished"] for item in known):
+                raise NothingNew(t("watch.all_finished"))
+            if not self.watch.start():
+                raise NothingNew(t("watch.checked_today"))
+        checked = self.watch.state()["pending"]
+        while True:
+            state = self.watch.state()
+            total, done = state["total"], state["done"]
+            step.update("checking", total, done, done / total if total else 0)
+            if not state["running"]:
+                break
+            await asyncio.sleep(POLL_SECONDS)
+        errors = [item["error"] for item in watch.items() if item["id"] in checked and item["error"]]
+        if errors:
+            raise RuntimeError(errors[0])

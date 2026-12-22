@@ -114,6 +114,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         Lang.EN: "Everything has already happened, there is nothing to check",
         Lang.RU: "Всё уже случилось, проверять нечего",
     },
+    "watch.checked_today": {
+        Lang.EN: "Everything has already been checked today",
+        Lang.RU: "Сегодня всё уже проверено",
+    },
     "watch.text_required": {
         Lang.EN: "Describe what to watch",
         Lang.RU: "Опишите, за чем следить",
