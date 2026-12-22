@@ -514,7 +514,7 @@ const I18N = {
     "nav.settings": "Настройки",
     "nav.outages": "Отключения",
     "nav.chats": "Разговоры",
-    "nav.watch": "Слежение",
+    "nav.watch": "Отслеживание",
     "watch.title": "За чем следить",
     "watch.check": "Узнать",
     "watch.check_one": "Проверить только это",
