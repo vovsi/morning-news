@@ -17,6 +17,9 @@ NOTES_QUESTION = "dislikes"
 # The question whose answer is the user's address (outages).
 ADDRESS_QUESTION = "city"
 
+# Answers that tell what is interesting before the user has marked any news (learning filter systems).
+INTEREST_QUESTIONS = ("interests", "tech", "work", "city")
+
 # id, texts per language: (label for the AI, question, hint), options: (id, {lang: label}).
 QUESTIONS: tuple[dict[str, Any], ...] = (
     {
@@ -310,6 +313,21 @@ def answers_text(data: dict[str, dict[str, Any]] | None = None) -> str:
 def user_profile() -> str | None:
     """Everything the AI is told about the user: the questionnaire answers."""
     return answers_text() or None
+
+
+def taste_hints() -> tuple[list[str], list[str]]:
+    """(interesting, not interesting) topics from the answers, one short text per topic."""
+    data = answers()
+    lang = get_lang()
+
+    def topics(qid: str) -> list[str]:
+        answer = data.get(qid, {})
+        labels = dict(_BY_ID[qid]["options"])
+        # Options of "work" ("Remote", "Employee") are not topics.
+        options = [labels[oid][lang] for oid in answer.get("options", []) if oid in labels and qid != "work"]
+        return options + [line.strip() for line in answer.get("text", "").splitlines() if line.strip()]
+
+    return [topic for qid in INTEREST_QUESTIONS for topic in topics(qid)], topics(NOTES_QUESTION)
 
 
 def address() -> str:

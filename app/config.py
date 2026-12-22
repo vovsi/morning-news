@@ -52,6 +52,10 @@ class Settings:
     # Post text limit in fast filtering mode: shorter prompt, quicker answer.
     llm_fast_post_chars: int = _int("LLM_FAST_POST_CHARS", 1200)
 
+    # Model that turns news into vectors for the learning filter systems (2.0, 3.0). Must understand the feed's languages.
+    embedding_model: str = _env("EMBEDDING_MODEL", "text-embedding-bge-m3")
+    embedding_chars: int = max(200, _int("EMBEDDING_CHARS", 1500))
+
     # Parallel Telegram requests: channels read at once, media files downloaded at once.
     tg_concurrency: int = max(1, _int("TG_CONCURRENCY", 4))
     # One Telegram request with no answer for this long fails: a request lost on a broken connection never ends.
@@ -66,6 +70,9 @@ class Settings:
     personal_relevance_threshold: int = _int("PERSONAL_RELEVANCE_THRESHOLD", 7)
     # After this many "Wrongly hidden" the UI suggests editing or disabling the rule.
     rule_false_hides_warn: int = max(1, _int("RULE_FALSE_HIDES_WARN", 1))
+
+    # News a day the learning filter systems (2.0–4.0) show, however many are collected. Also set in the UI.
+    news_per_day: int = max(1, _int("NEWS_PER_DAY", 35))
 
     # "Most important" block of the feed: how many news it lists at most, and how much of each news goes to the AI.
     highlights_max: int = max(1, _int("HIGHLIGHTS_MAX", 5))

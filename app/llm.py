@@ -26,6 +26,9 @@ CONTEXT_OVERFLOW_RE = re.compile(r"context (?:size|length|window)|n_ctx", re.I)
 # Post text is halved on context overflow down to this length, then the error is given up.
 MIN_POST_CHARS = 300
 
+# Texts sent to the embedding model in one request.
+EMBED_BATCH = 32
+
 T = TypeVar("T")
 
 PROMPTS: dict[str, dict] = {
@@ -71,6 +74,41 @@ PROMPTS: dict[str, dict] = {
             "Ответ строго JSON: {\"user_mention\": \"цитата\", \"matched_rule_ids\": [номера], "
             "\"personal_relevance\": число}."
         ),
+        "rate": (
+            "Ты — редактор личной новостной ленты. Каналов много, а прочитать пользователь успеет лишь малую часть. "
+            "Для каждой новости из списка реши, насколько её стоит прочитать именно ему. Смотри по порядку важности: "
+            "ПАМЯТКА О ВКУСЕ (выведена из его отметок), ПОСЛЕДНИЕ ОТМЕТКИ, сведения о пользователе. "
+            "Отметки важнее твоего мнения о значимости: если новость подходит под строку «−» памятки или похожа "
+            "на отмеченное как неинтересное, оценка не выше 35, даже если событие громкое.\n"
+            "score — от 0 до 100:\n"
+            "90–100 — прямо касается его дома, района, работы или денег, либо очень значимая новость по его интересам;\n"
+            "60–89 — по его интересам, похоже на отмеченное как интересное или что-то меняет в его повседневной жизни;\n"
+            "40–59 — непонятно, интересно ли ему;\n"
+            "10–39 — похоже на то, что он отметил как неинтересное, или не касается ни его жизни, ни интересов;\n"
+            "0–9 — реклама, розыгрыш, опрос, мем, подпись канала без самой новости.\n"
+            "Одна отметка «не интересно» — не запрет всей темы: сильно снижай только то, что похоже по сути. "
+            "Используй всю шкалу и ставь разные оценки: по ним новости будут расставлены по порядку.\n"
+            "why — до 7 слов на русском: о чём новость и почему такая оценка.\n"
+            "Ответь строго JSON, по одной записи на каждую новость: "
+            "{\"news\": [{\"id\": номер, \"why\": \"текст\", \"score\": число}]}."
+        ),
+        "taste": (
+            "Ты ведёшь памятку о том, какие новости интересны одному читателю. Тебе дают прежнюю памятку (если есть) "
+            "и его новые отметки: что он отметил как НЕ ИНТЕРЕСНО, что отметил как ИНТЕРЕСНО и что просто прочитал без отметки "
+            "(скорее подходит, но это слабый признак). Напиши обновлённую памятку на русском.\n"
+            "Формат: до 16 строк, каждая до 15 слов. Строки «+ …» — что показывать, строки «− …» — чего не показывать. "
+            "Начинай с самого уверенного.\n"
+            "Обобщай до темы и типа новости, а не до события: «− заявления политиков без решений». "
+            "Широкую тему пиши, только если на неё есть хотя бы две похожие отметки; одиночную отметку описывай узко. "
+            "Если в одной теме есть и интересное, и неинтересное, укажи, чем они отличаются. "
+            "Прежние строки сохраняй, если новые отметки им не противоречат; повторы объединяй. "
+            "Не придумывай того, чего нет в отметках. Ответь только строками памятки."
+        ),
+        "taste_memo": "ПАМЯТКА О ВКУСЕ",
+        "taste_recent": "ПОСЛЕДНИЕ ОТМЕТКИ",
+        "taste_disliked": "НЕ ИНТЕРЕСНО",
+        "taste_liked": "ИНТЕРЕСНО",
+        "taste_read": "ПРОЧИТАНО БЕЗ ОТМЕТКИ",
         "suggest": (
             "Ты помогаешь настроить фильтр новостной ленты из Telegram-каналов. Пользователь нажал "
             "«Не показывать похожее» на новости и уточнил, что именно ему не интересно. "
@@ -456,6 +494,41 @@ PROMPTS: dict[str, dict] = {
             "Reply strictly with JSON: {\"user_mention\": \"quote\", \"matched_rule_ids\": [numbers], "
             "\"personal_relevance\": number}."
         ),
+        "rate": (
+            "You are the editor of a personal news feed. There are many channels, and the user has time for only a few news. "
+            "For every news in the list decide how much it is worth reading for this very user. Look, in the order of importance, at: "
+            "TASTE MEMO (worked out from their marks), RECENT MARKS, the information about the user. "
+            "The marks matter more than your opinion of significance: if a news fits a \"−\" line of the memo or is like "
+            "what was marked as not interesting, its score is at most 35, however big the event.\n"
+            "score — 0 to 100:\n"
+            "90–100 — directly concerns their home, district, work or money, or is very significant news on their interests;\n"
+            "60–89 — on their interests, like what they marked as interesting, or changes something in their daily life;\n"
+            "40–59 — unclear whether it interests them;\n"
+            "10–39 — like what they marked as not interesting, or concerns neither their life nor their interests;\n"
+            "0–9 — an ad, a giveaway, a poll, a meme, a channel signature with no news.\n"
+            "One \"not interesting\" mark doesn't ban a whole topic: lower a lot only what is alike in substance. "
+            "Use the whole scale and give different scores: the news are put in order by them.\n"
+            "why — up to 7 words in English: what the news is about and why this score.\n"
+            "Reply strictly with JSON, one entry for every news: "
+            "{\"news\": [{\"id\": number, \"why\": \"text\", \"score\": number}]}."
+        ),
+        "taste": (
+            "You keep a memo of which news interest one reader. You get the previous memo (if any) and their new marks: "
+            "what they marked as NOT INTERESTING, what they marked as INTERESTING and what they just read without a mark "
+            "(it probably suits them, but this is a weak sign). Write the updated memo in English.\n"
+            "Format: up to 16 lines of up to 15 words. \"+ …\" lines — what to show, \"− …\" lines — what not to show. "
+            "Start with the most certain ones.\n"
+            "Generalize to the topic and type of news, not the event: \"− politicians' statements with no decisions\". "
+            "Write a broad topic only when at least two similar marks support it; describe a single mark narrowly. "
+            "If a topic has both interesting and uninteresting news, tell what makes them different. "
+            "Keep the previous lines unless the new marks contradict them; join repeats. "
+            "Don't invent what the marks don't show. Reply with the memo lines only."
+        ),
+        "taste_memo": "TASTE MEMO",
+        "taste_recent": "RECENT MARKS",
+        "taste_disliked": "NOT INTERESTING",
+        "taste_liked": "INTERESTING",
+        "taste_read": "READ WITHOUT A MARK",
         "suggest": (
             "You help set up a filter for a news feed built from Telegram channels. The user pressed "
             "“Don't show similar” on a post and specified what exactly they are not interested in. "
@@ -885,6 +958,32 @@ DECISION_FAST_SCHEMA = {
 }
 
 
+# The "AI editor" filter system: news are rated in batches, so the scores are comparable and there are fewer requests.
+RATE_SCORE_MAX = 100
+RATE_POST_CHARS = 500
+RATE_MIN_POST_CHARS = 150
+RATE_TOKENS_PER_ITEM = 70
+RATE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "news": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "integer"},
+                    "why": {"type": "string"},
+                    "score": {"type": "integer", "minimum": 0, "maximum": RATE_SCORE_MAX},
+                },
+                "required": ["id", "why", "score"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["news"],
+    "additionalProperties": False,
+}
+
 # The "Most important" pick: the LLM sorts every news into a category, the code keeps the important ones.
 # A small model follows "classify each" far better than "pick the best, but not ads, not ...".
 HIGHLIGHTS_CATEGORIES = (
@@ -1190,6 +1289,15 @@ class LLMService:
             for m in r.json().get("data", [])
             if "embed" not in m["id"].lower()
         ]
+
+    async def has_model(self, model_id: str) -> bool | None:
+        """Is the model (an embedding one too) downloaded in LM Studio; None when LM Studio doesn't answer."""
+        try:
+            r = await self._http.get(f"{settings.lmstudio_url}/models", headers=self._headers, timeout=10)
+            r.raise_for_status()
+            return any(m["id"] == model_id for m in r.json()["data"])
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            return None
 
     async def current_model(self) -> str:
         chosen = db.get_setting(SettingKey.LLM_MODEL) or settings.lmstudio_model
@@ -1694,6 +1802,85 @@ class LLMService:
             if not isinstance(answer, dict):
                 raise LLMError(t("llm.parse_failed", error=raw[:200]))
             return answer, chosen
+
+    async def rate_news(
+        self, news: list[dict], profile: str | None, memo: str = "", recent: dict[str, list[str]] | None = None,
+    ) -> dict[int, tuple[float, str]]:
+        """{id: (how much the news is worth reading, 0..1; why)} for `news` with `id`, `channel` and `text`.
+
+        `recent`: the user's latest marks as {"disliked" | "liked": [short news texts]}. News the LLM skipped are absent.
+        """
+        p = _prompts()
+        marks = "\n".join(
+            f"{p[f'taste_{kind}']}: {text}" for kind, texts in (recent or {}).items() for text in texts
+        )
+        taste = (f"{p['taste_memo']}:\n{memo.strip()}\n\n" if memo.strip() else "") + \
+            (f"{p['taste_recent']}:\n{marks}\n\n" if marks else "")
+        chars = RATE_POST_CHARS
+        while True:
+            listed = "\n\n".join(
+                f"{p['news_entry'].format(id=n, channel=item['channel'])}:\n\"\"\"\n{item['text'][:chars]}\n\"\"\""
+                for n, item in enumerate(news, 1)
+            )
+            try:
+                raw = await self.chat(
+                    p["rate"], f"{_profile_block(profile)}{taste}{p['news_list']}:\n{listed}", RATE_SCHEMA,
+                    max_tokens=max(settings.llm_max_tokens, RATE_TOKENS_PER_ITEM * len(news)),
+                )
+                break
+            except LLMContextOverflow:
+                if chars <= RATE_MIN_POST_CHARS:
+                    raise
+                chars = max(RATE_MIN_POST_CHARS, chars // 2)
+                log.info("context overflow, news rated again with %s chars per news", chars)
+        match = JSON_RE.search(raw)
+        try:
+            entries = json.loads(match.group(0) if match else raw)["news"]
+        except (ValueError, TypeError, KeyError) as e:
+            raise LLMError(t("llm.parse_failed", error=raw[:200])) from e
+        result: dict[int, tuple[float, str]] = {}
+        for entry in entries if isinstance(entries, list) else []:
+            try:
+                n, score = int(entry["id"]), float(entry["score"])
+            except (ValueError, TypeError, KeyError):
+                continue
+            if 1 <= n <= len(news):
+                why = str(entry.get("why") or "").strip().strip(QUOTES).strip()
+                result.setdefault(news[n - 1]["id"], (max(0.0, min(1.0, score / RATE_SCORE_MAX)), why))
+        return result
+
+    async def taste_memo(self, memo: str, marks: dict[str, list[str]]) -> str:
+        """The memo of the user's taste updated with new marks: {"disliked" | "liked" | "read": [short news texts]}."""
+        p = _prompts()
+        parts = [f"{p['taste_memo']}:\n{memo.strip()}"] if memo.strip() else []
+        parts += [f"{p[f'taste_{kind}']}:\n" + "\n".join(f"• {x}" for x in texts) for kind, texts in marks.items() if texts]
+        updated = (await self.chat(p["taste"], "\n\n".join(parts))).strip()
+        if not updated:
+            raise LLMError(t("llm.empty"))
+        return updated
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        """Meaning of each text as a vector, from the embedding model of LM Studio."""
+        result: list[list[float]] = []
+        for start in range(0, len(texts), EMBED_BATCH):
+            payload = {
+                "model": settings.embedding_model,
+                "input": [text[:settings.embedding_chars] or "-" for text in texts[start:start + EMBED_BATCH]],
+            }
+            try:
+                r = await self._http.post(f"{settings.lmstudio_url}/embeddings", json=payload, headers=self._headers)
+            except httpx.HTTPError as e:
+                raise LLMError(t("llm.unavailable", error=repr(e))) from e
+            if r.status_code >= 400:
+                raise LLMError(t("llm.no_embedding", model=settings.embedding_model, body=r.text[:200]))
+            try:
+                rows = sorted(r.json()["data"], key=lambda row: row["index"])
+                result += [row["embedding"] for row in rows]
+            except (KeyError, TypeError, ValueError) as e:
+                raise LLMError(t("llm.bad_response", body=r.text[:300])) from e
+        if len(result) != len(texts):
+            raise LLMError(t("llm.bad_response", body=f"{len(result)} vectors for {len(texts)} texts"))
+        return result
 
     async def decide(self, text: str, channel_title: str, rules: list[dict], profile: str | None) -> Verdict:
         """Ask which rules match the item and how personally relevant it is.

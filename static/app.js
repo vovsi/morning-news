@@ -178,7 +178,7 @@ function showPanel(panel) {
   $$(".side-tab").forEach(t => t.classList.toggle("active", t.dataset.panel === panel));
   $$(".panel").forEach(p => p.classList.toggle("hidden", p.id !== `panel-${panel}`));
   history.replaceState(null, "", `#settings/${panel}`);
-  ({ telegram: renderTelegram, channels: loadChannels, profile: loadQuiz, prefs: loadFilters, llm: renderLLM, morning: renderMorning, interface: renderInterface })[panel]?.();
+  ({ telegram: renderTelegram, channels: loadChannels, profile: loadQuiz, filter: renderFilter, prefs: loadFilters, llm: renderLLM, morning: renderMorning, interface: renderInterface })[panel]?.();
 }
 
 /* Red counter on a tab; hidden at zero. */
@@ -303,6 +303,20 @@ async function loadDigest(id) {
   renderFeed();
 }
 
+function renderDigestMeta(d) {
+  $("#digest-bar").classList.remove("hidden");
+  const meta = [
+    `<span><i data-lucide="calendar"></i>${fmtDateTime(d.period_from)} — ${fmtDateTime(d.period_to)}</span>`,
+    `<span><i data-lucide="inbox"></i>${esc(t("meta.collected", { n: d.total }))}</span>`,
+    `<span><i data-lucide="eye"></i>${esc(t("meta.shown", { n: d.shown }))}</span>`,
+    `<span><i data-lucide="eye-off"></i>${esc(t("meta.hidden", { n: d.hidden }))}</span>`,
+  ];
+  if (d.duplicates) meta.push(`<span title="${esc(t("meta.duplicates_title"))}"><i data-lucide="copy-x"></i>${esc(t("meta.duplicates", { n: d.duplicates }))}</span>`);
+  if (d.status !== "done") meta.push(`<span class="warn"><i data-lucide="triangle-alert"></i>${esc(statusLabel(d.status))}</span>`);
+  if (d.errors) meta.push(`<span class="warn" title="${esc(d.error || "")}"><i data-lucide="circle-alert"></i>${esc(t("plural.errors", { n: d.errors }))}</span>`);
+  $("#digest-meta").innerHTML = meta.join("");
+}
+
 function renderFeed() {
   const feed = $("#feed");
   const data = state.current;
@@ -315,30 +329,21 @@ function renderFeed() {
     icons();
     return;
   }
-  const d = data.digest;
-  $("#digest-bar").classList.remove("hidden");
-  const meta = [
-    `<span><i data-lucide="calendar"></i>${fmtDateTime(d.period_from)} — ${fmtDateTime(d.period_to)}</span>`,
-    `<span><i data-lucide="inbox"></i>${esc(t("meta.collected", { n: d.total }))}</span>`,
-    `<span><i data-lucide="eye"></i>${esc(t("meta.shown", { n: d.shown }))}</span>`,
-    `<span><i data-lucide="eye-off"></i>${esc(t("meta.hidden", { n: d.hidden }))}</span>`,
-  ];
-  if (d.duplicates) meta.push(`<span title="${esc(t("meta.duplicates_title"))}"><i data-lucide="copy-x"></i>${esc(t("meta.duplicates", { n: d.duplicates }))}</span>`);
-  if (d.status !== "done") meta.push(`<span class="warn"><i data-lucide="triangle-alert"></i>${esc(statusLabel(d.status))}</span>`);
-  if (d.errors) meta.push(`<span class="warn" title="${esc(d.error || "")}"><i data-lucide="circle-alert"></i>${esc(t("plural.errors", { n: d.errors }))}</span>`);
-  $("#digest-meta").innerHTML = meta.join("");
+  renderDigestMeta(data.digest);
 
   const visible = data.items.filter(i => !i.hidden);
   const items = visible.filter(i => !i.seen || state.seenNow.has(i.id));
   const seenItems = visible.filter(i => i.seen && !state.seenNow.has(i.id));
   const hiddenItems = data.items.filter(i => i.hidden);
+  // What almost made it into the feed comes first: easier to find what was hidden by mistake.
+  if (learning()) hiddenItems.sort((a, b) => (a.mark === "disliked") - (b.mark === "disliked") || (b.score ?? -1) - (a.score ?? -1));
   const html = [];
   if (!items.length && seenItems.length) {
     html.push(`<div class="card empty"><i data-lucide="check-check"></i><h3>${esc(t("feed.all_seen_title"))}</h3>
       <p>${esc(t("feed.all_seen"))}</p></div>`);
   } else if (!items.length) {
     html.push(`<div class="card empty"><i data-lucide="coffee"></i><h3>${esc(t("feed.empty_title"))}</h3>
-      <p>${esc(t(d.total ? "feed.empty_filtered" : "feed.empty_none"))}</p></div>`);
+      <p>${esc(t(data.digest.total ? "feed.empty_filtered" : "feed.empty_none"))}</p></div>`);
   }
   let lastDay = null;
   for (const item of items) {
@@ -816,6 +821,7 @@ function openNews(id) {
   if (!item) return;
   const media = item.media || [];
   const channelSub = item.channel_username ? `@${esc(item.channel_username)} · ` : "";
+  noteOpened(item);
   newsModalTitle("flame", t("highlights.title"), "");
   showNewsModal(`
     <article class="source-post" data-item="${item.id}">
@@ -937,6 +943,12 @@ async function resendPendingSeen() {
 }
 
 function hideReason(item) {
+  if (item.mark === "disliked" && !item.rule_id) return `
+    <div class="hide-reason">
+      <i data-lucide="thumbs-down"></i>
+      <span class="grow">${esc(t("mark.disliked"))}</span>
+      <button class="btn small" data-unmark="${item.id}"><i data-lucide="undo-2"></i>${esc(t("common.undo"))}</button>
+    </div>`;
   const reason = item.rule_text || item.reason || t("hide.default_reason");
   const review = item.rule_id && item.rule_needs_review ? `
     <div class="rule-review">
@@ -1017,12 +1029,12 @@ function renderPost(item) {
       <div class="post-head">
         ${avatar(item.channel_avatar, item.channel_title)}
         <div>
-          <div class="post-channel">${esc(item.channel_title)}</div>
+          <div class="post-channel">${esc(item.channel_title)}${item.explored && !item.hidden ? ` <span class="badge accent" title="${esc(t("mark.explored_title"))}">${esc(t("mark.explored"))}</span>` : ""}</div>
           <div class="post-time"><i data-lucide="clock"></i>${channelSub}${fmtDateTime(item.posted_at)}</div>
         </div>
         <div class="post-actions">
           ${(item.text_html || item.merged_text) && !media.length ? textButtons(item) : ""}
-          ${item.hidden ? "" : `<button class="btn ghost small dislike-btn" data-dislike="${item.id}" title="${esc(t("post.dislike"))}" aria-haspopup="menu"><i data-lucide="eye-off"></i><span>${esc(t("post.dislike"))}</span></button>`}
+          ${item.hidden ? "" : learning() ? markButtons(item) : `<button class="btn ghost small dislike-btn" data-dislike="${item.id}" title="${esc(t("post.dislike"))}" aria-haspopup="menu"><i data-lucide="eye-off"></i><span>${esc(t("post.dislike"))}</span></button>`}
           <a class="icon-btn post-link" href="${esc(item.link)}" target="_blank" rel="noopener noreferrer" title="${esc(t("post.open_tg"))}"><i data-lucide="external-link"></i></a>
         </div>
       </div>
@@ -1031,6 +1043,87 @@ function renderPost(item) {
       ${postText(item)}
       ${item.sources?.length > 1 ? sourcesButton(item) : alsoIn(item.also_in)}
     </article>`;
+}
+
+/* ---------------- feed: "Not interesting" / "More like this" (filter systems 2.0–4.0 learn from the marks) ---------------- */
+
+const RULES_SYSTEM = "1.0";
+const FILTER_SYSTEMS = ["1.0", "2.0", "3.0", "4.0"];
+
+/* The feed was built by a system that learns from marks. */
+function learning() {
+  const system = state.current?.digest?.system;
+  return !!system && system !== RULES_SYSTEM;
+}
+
+function markButtons(item) {
+  const liked = item.mark === "liked";
+  return `<button class="icon-btn like-btn${liked ? " active" : ""}" data-like="${item.id}" aria-pressed="${liked}" title="${esc(t("mark.like"))}"><i data-lucide="thumbs-up"></i></button>
+    <button class="btn ghost small dislike-btn" data-not-interesting="${item.id}" title="${esc(t("mark.dislike"))}"><i data-lucide="thumbs-down"></i><span>${esc(t("mark.dislike"))}</span></button>`;
+}
+
+async function putMark(item, mark) {
+  await api("PUT", `/api/items/${item.id}/mark`, { mark });
+  const hidden = mark === "disliked";
+  if (hidden !== !!item.hidden && state.current?.digest) {
+    const d = state.current.digest;
+    d.hidden += hidden ? 1 : -1;
+    d.shown -= hidden ? 1 : -1;
+    renderDigestMeta(d);
+    icons();
+  }
+  item.mark = mark;
+  item.hidden = hidden;
+}
+
+/* One click and on with the feed: the card folds into a line with "Undo". */
+async function notInteresting(button) {
+  const item = findItem(button.dataset.notInteresting);
+  const card = button.closest(".post");
+  if (!item || !card) return;
+  await withBusy(button, async () => {
+    await putMark(item, "disliked");
+    if (!item.seen) markSeen(item.id, card);
+    const text = (item.merged_text || card.querySelector(".post-text")?.textContent || "").trim().replace(/\s+/g, " ");
+    await animateOut(item.id);
+    card.outerHTML = `
+      <div class="card marked-line" data-item="${item.id}">
+        <i data-lucide="thumbs-down"></i>
+        <span class="grow">${esc(t("mark.noted"))} <span class="muted">${esc(text.slice(0, 120))}</span></span>
+        <button class="btn small ghost" data-unmark="${item.id}"><i data-lucide="undo-2"></i>${esc(t("common.undo"))}</button>
+      </div>`;
+    icons();
+  });
+}
+
+async function unmark(button) {
+  const item = findItem(button.dataset.unmark);
+  const line = button.closest(".marked-line");
+  if (!item) return;
+  await withBusy(button, async () => {
+    await putMark(item, null);
+    if (!line) return reloadCurrent();  // from the "Hidden" block
+    line.outerHTML = renderPost(item);
+    icons();
+  });
+}
+
+async function toggleLike(button) {
+  const item = findItem(button.dataset.like);
+  if (!item) return;
+  await withBusy(button, async () => {
+    await putMark(item, item.mark === "liked" ? null : "liked");
+    const liked = item.mark === "liked";
+    button.classList.toggle("active", liked);
+    button.setAttribute("aria-pressed", liked);
+  });
+}
+
+/* Opening a news in any way tells that it is interesting; no click of the user's own is needed. */
+function noteOpened(item) {
+  if (!item || item.archive || item.hidden || !learning() || ["liked", "opened", "restored"].includes(item.mark)) return;
+  item.mark = "opened";
+  api("PUT", `/api/items/${item.id}/mark`, { mark: "opened" }).catch(() => { item.mark = null; });
 }
 
 /* ---------------- feed: "Briefly" / "Translate" (LLM text in place of the post's own) ---------------- */
@@ -1106,6 +1199,7 @@ async function toggleTextMode(button) {
     if (!hasModeText(item, mode)) return;
   }
   item.textMode = item.textMode === mode ? null : mode;
+  if (item.textMode === "summary") noteOpened(item);
   // The same news may be shown twice: in the feed and in the window.
   for (const card of $$(`[data-item="${item.id}"]`)) {
     const text = $(".post-text", card);
@@ -1147,6 +1241,7 @@ async function copyAiPrompt(button) {
   if (!item) return;
   try {
     await copyText(aiPrompt(item));
+    noteOpened(item);
     toast(t("ai_prompt.copied"), "success");
   } catch (e) {
     toast(e.message, "error");
@@ -1188,6 +1283,7 @@ function renderSource(src) {
 function openSources(button) {
   const item = findItem(button.dataset.sources);
   if (!item?.sources?.length) return;
+  noteOpened(item);
   $("#sources-body").innerHTML = item.sources.map(renderSource).join("");
   $("#sources-modal").classList.remove("hidden");
   $("#sources-body").scrollTop = 0;
@@ -1566,7 +1662,8 @@ async function finishProgress(p) {
   $("#btn-build").disabled = false;
   $("#btn-reset").disabled = false;
   $("#btn-refilter").disabled = false;
-  if (p?.status === "done" && p.refilter) toast(t("refilter.toast", { hidden: p.hidden }), "success");
+  if (p?.status === "done" && p.reranked) toast(t("refilter.reranked", { shown: newsCount(p.shown), hidden: p.hidden }), "success");
+  else if (p?.status === "done" && p.refilter) toast(t("refilter.toast", { hidden: p.hidden }), "success");
   else if (p?.status === "done") toast(t("done.toast", { shown: newsCount(p.shown), hidden: p.hidden }), "success");
   else if (p?.status === "failed") toast(t("failed.toast", { error: p.error }), "error");
   else if (p?.status === "cancelled") toast(t(p.refilter ? "refilter.cancelled" : "cancelled.toast"), "info");
@@ -1823,6 +1920,9 @@ async function loadFilters() {
   let filters;
   try { filters = await api("GET", "/api/filters"); }
   catch (e) { toast(e.message, "error"); return; }
+  const system = state.status?.filter_system || RULES_SYSTEM;
+  $("#prefs-off").classList.toggle("hidden", system === RULES_SYSTEM);
+  $("#prefs-off p").textContent = t("filter.rules_off", { system });
   $("#merge-row").classList.toggle("hidden", filters.filter(f => f.active).length < 2);
   if (!filters.length) {
     list.innerHTML = `<div class="list-empty"><i data-lucide="filter-x"></i>${esc(t("filters.empty"))}</div>`;
@@ -2048,6 +2148,83 @@ async function renderLLM() {
       } catch (err) { toast(err.message, "error"); e.target.checked = !e.target.checked; }
     };
   }
+  icons();
+}
+
+/* ---------------- settings: news filter (which system builds the feed) ---------------- */
+
+const FILTER_ICONS = { "1.0": "list-checks", "2.0": "copy", "3.0": "brain-circuit", "4.0": "newspaper" };
+const percentOf = (n, total) => (total ? Math.round((n / total) * 100) : 0);
+
+/* Share of uninteresting news by day: the lower, the better the system knows the user. */
+function filterDays(days) {
+  if (!days.length) return "";
+  return `<div class="filter-days" title="${esc(t("filter.days_title"))}">${days.map(d => {
+    const share = percentOf(d.disliked, d.seen);
+    return `<span class="filter-day" title="${esc(t("filter.day_title", { day: fmtDay(d.day), disliked: d.disliked, seen: d.seen }))}">
+        <span class="filter-bar"><i style="height:${Math.max(share, 3)}%"></i></span><small>${share}%</small></span>`;
+  }).join("")}</div>`;
+}
+
+function filterStats(s) {
+  if (!s.seen && !s.restored) return `<p class="muted filter-stats">${esc(t("filter.no_stats"))}</p>`;
+  return `<div class="filter-stats rule-meta">
+      <span class="badge" title="${esc(t("filter.seen_title"))}"><i data-lucide="eye"></i>${esc(t("filter.seen", { n: s.seen }))}</span>
+      <span class="badge" title="${esc(t("filter.disliked_title"))}"><i data-lucide="thumbs-down"></i>${esc(t("filter.disliked", { n: percentOf(s.disliked, s.seen) }))}</span>
+      <span class="badge" title="${esc(t("filter.restored_title"))}"><i data-lucide="undo-2"></i>${esc(t("filter.restored", { n: s.restored }))}</span>
+    </div>${filterDays(s.days)}`;
+}
+
+function filterCard(id, f) {
+  const s = f.stats[id], on = f.system === id, learns = id !== RULES_SYSTEM;
+  const noModel = ["2.0", "3.0"].includes(id) && f.embedding.available === false;
+  return `
+    <div class="filter-system${on ? " active" : ""}">
+      <label>
+        <input type="radio" name="filter-system" value="${id}" ${on ? "checked" : ""}>
+        <i data-lucide="${FILTER_ICONS[id]}"></i>
+        <span class="grow"><b>${id} · ${esc(t(`filter.name.${id}`))}</b><span class="muted">${esc(t(`filter.about.${id}`))}</span></span>
+      </label>
+      ${noModel ? `<div class="callout bad"><i data-lucide="circle-alert"></i><p>${esc(t("filter.no_model", { model: f.embedding.model }))}</p></div>` : ""}
+      ${filterStats(s)}
+      ${id === "4.0" && f.memo ? `<details class="filter-memo"><summary>${esc(t("filter.memo"))}</summary><pre>${esc(f.memo)}</pre></details>` : ""}
+      ${learns && (s.seen || s.restored) ? `<button class="btn small ghost" data-forget="${id}"><i data-lucide="rotate-ccw"></i>${esc(t("filter.forget"))}</button>` : ""}
+    </div>`;
+}
+
+async function renderFilter() {
+  const body = $("#filter-body");
+  let f;
+  try { f = await api("GET", "/api/filter"); }
+  catch (e) { body.innerHTML = `<div class="callout bad"><i data-lucide="circle-alert"></i><p>${esc(e.message)}</p></div>`; icons(); return; }
+  const [low, high] = f.news_per_day_range;
+  body.innerHTML = `
+    <div class="filter-systems" role="radiogroup">${FILTER_SYSTEMS.map(id => filterCard(id, f)).join("")}</div>
+    <div class="field">
+      <label for="news-per-day">${esc(t("filter.per_day"))}</label>
+      <input type="number" id="news-per-day" min="${low}" max="${high}" step="1" value="${f.news_per_day}">
+      <p class="muted">${esc(t("filter.per_day_hint"))}</p>
+    </div>`;
+  const save = async (change, done) => {
+    try { await api("PUT", "/api/filter", change); toast(done, "success"); }
+    catch (e) { toast(e.message, "error"); }
+    await refreshStatus();
+    renderFilter();
+  };
+  $$("input[name=filter-system]", body).forEach(radio => {
+    radio.onchange = () => save({ system: radio.value }, t("filter.switched", { system: radio.value }));
+  });
+  $("#news-per-day").onchange = e => save({ news_per_day: Number(e.target.value) || low }, t("filter.per_day_saved"));
+  $$("[data-forget]", body).forEach(button => {
+    button.onclick = () => {
+      if (!confirm(t("filter.forget_confirm", { system: button.dataset.forget }))) return;
+      withBusy(button, async () => {
+        await api("DELETE", `/api/filter/${button.dataset.forget}/marks`);
+        toast(t("filter.forgotten"), "success");
+        renderFilter();
+      });
+    };
+  });
   icons();
 }
 
@@ -2854,6 +3031,13 @@ function bind() {
   $("#review-modal").onclick = e => { if (e.target.id === "review-modal" || e.target.closest("[data-close]")) closeRuleReview(); };
 
   $("#feed").onclick = e => {
+    const link = e.target.closest(".post-link");
+    if (link) return noteOpened(findItem(link.closest("[data-item]").dataset.item));
+    const mark = e.target.closest("[data-not-interesting], [data-unmark], [data-like]");
+    if (mark) {
+      if (mark.dataset.notInteresting) return notInteresting(mark);
+      return mark.dataset.unmark ? unmark(mark) : toggleLike(mark);
+    }
     const action = e.target.closest("[data-text-mode], [data-ai-prompt], [data-sources], [data-dislike], [data-restore], [data-rule-off], [data-rule-edit]");
     if (action) {
       if (action.dataset.textMode) toggleTextMode(action);

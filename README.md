@@ -5,7 +5,8 @@ Runs in Docker on macOS, Windows and Linux. The UI is available in English and R
 
 - collects posts from the last successful fetch up to now, so no news is lost however often you press the button (the first time and for new channels it starts at 00:00 yesterday; a cancelled or failed digest doesn't move the mark);
 - duplicates are combined: the same news posted by several channels (reworded, translated between Ukrainian and Russian, with other emojis and signatures, or forwarded) becomes one item. The AI writes a short structured text with the facts of all copies; the **Sources (N)** button under it opens the original posts. If the AI is unavailable, the fullest copy is shown;
-- the AI checks every post against your rules: show or hide;
+- the AI checks every post against your rules: show or hide; or choose a [filter system that learns](#news-filter-systems)
+  from a single **Not interesting** button;
 - real-time progress: collected / processed / shown / hidden, elapsed / remaining / total;
 - the feed goes from oldest to newest: images, text, channel, time, link to the post;
 - rules are written in plain words, exceptions included (“don't show water outages except in my district”).
@@ -115,7 +116,44 @@ When `PROGRESS_WEBHOOK_URL` is set in `.env`, the service POSTs `{"event": "star
 so the app need not poll the file all day. For the Uvula menu-bar app set it to
 `http://host.docker.internal:47813/morning-news/started`. A failed call is only logged.
 
+## News filter systems
+
+**Settings → News filter** switches between four independent systems. Try one for a week, then compare the share of
+uninteresting news each of them showed (in all and by day) and how many news it hid by mistake.
+
+| System | How it decides | Needs |
+|---|---|---|
+| **1.0 Rules** | The AI checks every news against “My rules”, see [below](#dont-show-similar). Doesn't learn by itself | the LLM |
+| **2.0 Similarity** | Nearest examples: a news is as interesting as the marked news closest to it in meaning | the embedding model |
+| **3.0 Trained model** | Bayesian logistic regression over the meaning and the channel, trained on the marks before every digest | the embedding model |
+| **4.0 AI editor** | The LLM keeps a memo of your taste, rewrites it after new marks and rates every news 0–100 by it | the LLM |
+
+In 2.0–4.0:
+
+- A card has **Not interesting** (one click, the card folds into a line with “Undo”) and an optional 👍 **More like this**.
+  No rule to write. “Wrongly hidden”, opening a post, its sources or a summary count as interest; a news just scrolled past
+  is a weak “fine”.
+- Nothing is cut off by topic: every news gets a score, and the best ones are shown within **News a day** (35 by default,
+  proportionally less for a shorter period). More channels don't make the feed longer. The rest is in **Hidden**, best first.
+- About a tenth of the feed goes to news the system is unsure about (the “testing your taste” badge), so it keeps learning.
+- Each system learns only from the marks made in the feeds it built. Before the first marks all of them start from the
+  “About me” questionnaire. **Start learning over** deletes the marks of one system; “Reset news” keeps them.
+- After switching, press **Filter again** to rebuild the current feed (news already read or marked stay), or wait for the
+  next “Get news”.
+- If LM Studio is unavailable, the digest fails and the channel marks don't move: no news is lost.
+
+2.0 and 3.0 need an embedding model that understands the languages of your channels (`EMBEDDING_MODEL`,
+`text-embedding-bge-m3` by default, 635 MB); the one bundled with LM Studio (nomic) can't tell Russian texts apart:
+
+```bash
+lms get "https://huggingface.co/gpustack/bge-m3-GGUF@q8_0" --gguf
+```
+
+The math is in `app/ranking.py`, marks and scoring in `app/taste.py`.
+
 ## “Don't show similar”
+
+This is how system 1.0 works; the rules have no effect in the other systems.
 
 - Every news card has a **Don't show similar** button → “This topic / This source / This type of news”.
 - The AI suggests a short rule (“Don't show: incidents (fires, car crashes) outside my district”); you can edit, save or cancel it.
@@ -147,7 +185,8 @@ How duplicates are found (`app/dedup.py`), before the rules are applied:
 Posts of one channel are never merged unless their text is identical.
 
 **Reset news** (next to “Get news”) deletes all collected digests and images and resets the channel marks,
-so the next digest is collected again since yesterday. Channels, rules and the Telegram login are kept.
+so the next digest is collected again since yesterday. Channels, rules, the marks the filter systems learned from
+and the Telegram login are kept.
 
 ## News archive
 

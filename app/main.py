@@ -13,10 +13,11 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import archive, chats, db, feedback, morning, outages, profile as user_info, scout, watch, weekly
+from . import archive, chats, db, feedback, morning, outages, profile as user_info, scout, taste, watch, weekly
 from .config import settings
 from .db import (
-    ChannelState, Decision, DigestStatus, FastFilter, ItemRestored, PeerKind, RuleKind, RuleState, SettingKey, Utility,
+    ChannelState, Decision, DigestStatus, FastFilter, FilterSystem, ItemRestored, Mark, PeerKind, RuleKind, RuleState,
+    SettingKey, Utility,
 )
 from .digest import DigestError, DigestRunner, item_text, plain_text
 from .i18n import HEADER as LANG_HEADER, get_lang, set_lang, t
@@ -183,6 +184,18 @@ class HighlightsIn(BaseModel):
     item_ids: list[int]
 
 
+class MarkIn(BaseModel):
+    # disliked, liked, opened; empty = take the mark back.
+    mark: str | None = None
+
+
+class FilterSystemIn(BaseModel):
+    # 1.0, 2.0, 3.0, 4.0. Empty = kept.
+    system: str | None = None
+    # News a day the learning systems show. Empty = kept.
+    news_per_day: int | None = None
+
+
 class QuestionnaireIn(BaseModel):
     answers: dict[str, dict]
 
@@ -276,6 +289,7 @@ async def status():
         "channels": db.query_one("SELECT COUNT(*) AS n FROM channels")["n"],
         "filters": db.query_one("SELECT COUNT(*) AS n FROM filters")["n"],
         "digest": runner.state.snapshot(),
+        "filter_system": taste.system(),
         "watch_unseen": watch.unseen_count(),
         "news_unseen": unseen_news(),
         "outages_off": outages.off_now(),
@@ -698,6 +712,7 @@ async def filters_from_item(body: RuleFromItemIn):
             "UPDATE digest_items SET reason = ? WHERE rule_id = ? AND decision = ?",
             (text, rule["id"], Decision.HIDE),
         )
+        _mark(item, Mark.DISLIKED)
         caught, refined = await _make_rule_catch(item, rule["id"])
         return {
             "rule": _get_rule(rule["id"]), "item_id": item["id"], "previous_rule": rule["rule"],
@@ -718,6 +733,7 @@ async def filters_from_item(body: RuleFromItemIn):
         ),
     )
     _set_item_decision(item, Decision.HIDE, filter_id, text)
+    _mark(item, Mark.DISLIKED)
     caught, refined = await _make_rule_catch(item, filter_id)
     return {"rule": _get_rule(filter_id), "item_id": item["id"], "caught": caught, "refined": refined}
 
@@ -727,6 +743,7 @@ async def items_hide(item_id: int, body: HideItemIn):
     item = _get_item(item_id)
     rule = _get_rule(body.rule_id)
     _set_item_decision(item, Decision.HIDE, rule["id"], rule["rule"])
+    _mark(item, Mark.DISLIKED)
     db.execute("UPDATE filters SET hits = hits + 1 WHERE id = ?", (rule["id"],))
     return {"item_id": item_id, "rule": rule}
 
@@ -740,6 +757,7 @@ async def items_not_relevant(item_id: int, body: NotRelevantIn):
     rule = _get_rule(body.rule_id)
     previous = user_info.add_note(note)
     _set_item_decision(item, Decision.HIDE, rule["id"], rule["rule"])
+    _mark(item, Mark.DISLIKED)
     db.execute("UPDATE filters SET hits = hits + 1 WHERE id = ?", (rule["id"],))
     try:
         caught = await feedback.check(
@@ -757,6 +775,7 @@ async def items_unhide(item_id: int, body: UnhideItemIn):
     if item["rule_id"] is not None and item["decision"] == Decision.HIDE:
         db.execute("UPDATE filters SET hits = MAX(hits - 1, 0) WHERE id = ?", (item["rule_id"],))
     _set_item_decision(item, Decision.SHOW, None, None)
+    taste.drop_mark(_item_system(item), item_id, seen=item["seen_at"] is not None)
     if body.previous_profile is not None:
         user_info.restore_notes(body.previous_profile)
     return {"ok": True}
@@ -767,6 +786,7 @@ async def filters_undo(filter_id: int, body: UndoRuleIn):
     item = _get_item(body.item_id)
     if item["rule_id"] == filter_id:
         _set_item_decision(item, Decision.SHOW, None, None)
+        taste.drop_mark(_item_system(item), item["id"], seen=item["seen_at"] is not None)
     if body.previous_rule is not None:
         previous = body.previous_rule.strip()
         db.execute("UPDATE filters SET rule = ?, hits = MAX(hits - 1, 0) WHERE id = ?", (previous, filter_id))
@@ -786,6 +806,7 @@ async def items_restore(item_id: int):
     if item["decision"] != Decision.HIDE:
         raise HTTPException(400, t("api.item_not_hidden"))
     _set_item_decision(item, Decision.SHOW, item["rule_id"], item["reason"], ItemRestored.YES)
+    _mark(item, Mark.RESTORED)
     rule = None
     if item["rule_id"] is not None:
         db.execute("UPDATE filters SET false_hides = false_hides + 1 WHERE id = ?", (item["rule_id"],))
@@ -802,7 +823,78 @@ async def items_seen(body: SeenIn):
             f"UPDATE digest_items SET seen_at = ? WHERE seen_at IS NULL AND id IN ({marks})",
             (db.now_iso(), *ids),
         )
+        for item in db.query(
+            "SELECT i.*, d.system FROM digest_items i JOIN digests d ON d.id = i.digest_id "
+            f"WHERE i.decision = ? AND i.id IN ({marks})",
+            (Decision.SHOW, *ids),
+        ):
+            taste.put_mark(item["system"], item["id"], item["channel_title"], item_text(item), Mark.SEEN)
     return {"ok": True}
+
+
+# ---------- filter systems ----------
+
+def _item_system(item: dict) -> str:
+    """The filter system that built the item's feed: marks teach it, not the one chosen now."""
+    return db.query_one("SELECT system FROM digests WHERE id = ?", (item["digest_id"],))["system"]
+
+
+def _mark(item: dict, mark: str) -> None:
+    taste.put_mark(_item_system(item), item["id"], item["channel_title"], item_text(item), mark)
+
+
+@app.put("/api/items/{item_id}/mark", summary="\"Not interesting\" / \"More like this\": teach the filter system")
+async def items_mark(item_id: int, body: MarkIn):
+    """A disliked news leaves the feed; taking the mark back returns it."""
+    if body.mark is not None and body.mark not in Mark.BY_USER:
+        raise HTTPException(400, t("taste.unknown_mark"))
+    item = _get_item(item_id)
+    system = _item_system(item)
+    if system not in FilterSystem.LEARNING:
+        raise HTTPException(400, t("taste.no_marks_in_rules"))
+    if body.mark is None:
+        taste.drop_mark(system, item_id, seen=item["seen_at"] is not None)
+        _set_item_decision(item, Decision.SHOW, None, None, item["restored"])
+    else:
+        _mark(item, body.mark)
+        if body.mark == Mark.DISLIKED:
+            _set_item_decision(item, Decision.HIDE, None, t("taste.disliked"), item["restored"])
+    return {"item_id": item_id, "mark": body.mark}
+
+
+async def _filter_payload() -> dict:
+    return {
+        "system": taste.system(),
+        "news_per_day": taste.news_per_day(),
+        "news_per_day_range": [taste.NEWS_PER_DAY_MIN, taste.NEWS_PER_DAY_MAX],
+        "stats": taste.stats(),
+        "memo": taste.memo()["text"],
+        "embedding": {"model": settings.embedding_model, "available": await llm.has_model(settings.embedding_model)},
+        "rules": len(_active_rules()),
+    }
+
+
+@app.get("/api/filter", summary="Filter systems: the chosen one, how well each of them works, news a day")
+async def filter_get():
+    return await _filter_payload()
+
+
+@app.put("/api/filter", summary="Choose the filter system (1.0–4.0) and how many news a day the learning ones show")
+async def filter_put(body: FilterSystemIn):
+    """Works from the next digest on; the current feed is rebuilt with POST /api/digests/{id}/refilter."""
+    try:
+        taste.save_settings(body.system, body.news_per_day)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return await _filter_payload()
+
+
+@app.delete("/api/filter/{system}/marks", summary="Start the learning of a filter system over: delete its marks")
+async def filter_forget(system: str):
+    if system not in FilterSystem.LEARNING:
+        raise HTTPException(400, t("taste.unknown_system"))
+    taste.forget(system)
+    return await _filter_payload()
 
 
 # ---------- profile ----------
@@ -1257,10 +1349,11 @@ def _digest_payload(digest: dict | None):
     if digest is None:
         return {"digest": None, "items": []}
     items = db.query(
-        "SELECT i.*, f.rule AS rule_text, f.active AS rule_active, f.false_hides AS rule_false_hides "
+        "SELECT i.*, f.rule AS rule_text, f.active AS rule_active, f.false_hides AS rule_false_hides, m.mark "
         "FROM digest_items i LEFT JOIN filters f ON f.id = i.rule_id "
+        "LEFT JOIN taste_marks m ON m.item_id = i.id AND m.system = ? "
         "WHERE i.digest_id = ? ORDER BY i.posted_at, i.id",
-        (digest["id"],),
+        (digest["system"], digest["id"]),
     )
     for item in items:
         item["media"] = json.loads(item["media"] or "[]")

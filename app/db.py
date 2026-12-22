@@ -39,6 +39,9 @@ class SettingKey:
     MORNING_LANG = "morning_lang"          # UI language the morning run's AI answers in
     MORNING_STEPS = "morning_steps"        # steps of the morning run, comma-separated (unset = morning.Step.DEFAULT)
     MORNING_WEEKLY_PERIOD = "morning_weekly_period"  # period of the morning run's digest: morning.WeeklyPeriod
+    FILTER_SYSTEM = "filter_system"        # how the feed is filtered: FilterSystem (unset = FilterSystem.DEFAULT)
+    NEWS_PER_DAY = "news_per_day"          # news a day the learning systems show (unset = NEWS_PER_DAY env)
+    TASTE_MEMO = "taste_memo"              # JSON of the memo the AI editor (4.0) keeps about the user's taste, see app/taste.py
     MODEL_SCOUT = "model_scout"            # JSON of the last new model check, see app/scout.py
     MODEL_SCOUT_DISMISSED = "model_scout_dismissed"  # JSON list of model ids the user hid from the candidates
     MODEL_SCOUT_RAM_GB = "model_scout_ram_gb"  # memory of the computer LM Studio runs on, GB (unset = MODEL_SCOUT_MAX_GB env)
@@ -93,6 +96,38 @@ class WatchUnseen:
 class ItemRestored:
     NO = 0
     YES = 1  # user pressed "Wrongly hidden"
+
+
+class ItemExplored:
+    NO = 0
+    YES = 1  # shown to learn the user's taste, not because it scored high
+
+
+class FilterSystem:
+    """How the feed is filtered. Every system learns only from the marks made in the feeds it has built."""
+    RULES = "1.0"    # the user's rules, checked by the AI
+    SIMILAR = "2.0"  # closeness in meaning to the marked news
+    LEARNED = "3.0"  # a statistical model trained on the marks
+    EDITOR = "4.0"   # the AI rates news by a memo of the user's taste
+
+    ALL = (RULES, SIMILAR, LEARNED, EDITOR)
+    LEARNING = (SIMILAR, LEARNED, EDITOR)
+    EMBEDDING = (SIMILAR, LEARNED)  # need the embedding model
+    DEFAULT = RULES
+
+
+class Mark:
+    """What the user did with a news item."""
+    DISLIKED = "disliked"  # "Not interesting" (1.0: hidden with "Don't show similar")
+    LIKED = "liked"        # "More like this"
+    RESTORED = "restored"  # "Wrongly hidden"
+    OPENED = "opened"      # opened the post, its sources or a summary
+    SEEN = "seen"          # was on the screen and got no mark
+
+    EXPLICIT = (DISLIKED, LIKED, RESTORED)
+    POSITIVE = (LIKED, RESTORED, OPENED)
+    SHOWN = (DISLIKED, LIKED, OPENED, SEEN)  # marks of the news the system itself put in the feed
+    BY_USER = (DISLIKED, LIKED, OPENED)      # what the UI may set
 
 
 SCHEMA = """
@@ -190,6 +225,21 @@ CREATE TABLE IF NOT EXISTS watch_items (
     checked_at TEXT,
     result     TEXT,
     error      TEXT
+);
+
+-- What the user did with the news, by the filter system that built the feed. Kept when digests are deleted.
+CREATE TABLE IF NOT EXISTS taste_marks (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    system       TEXT NOT NULL,
+    item_id      INTEGER NOT NULL,  -- digest_items.id, which may be gone
+    channel      TEXT NOT NULL,
+    text         TEXT NOT NULL,
+    mark         TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL,
+    vector       BLOB,              -- float32 embedding of the text, made when first needed
+    vector_model TEXT,
+    UNIQUE(system, item_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_digest_items_digest ON digest_items(digest_id, posted_at);
@@ -332,14 +382,20 @@ def _migrate() -> None:
     _add_column("digest_items", "sources", "TEXT")
     # "Most important" block: LLM pick cached per digest for the set of news it was made from (JSON).
     _add_column("digests", "highlights", "TEXT")
+    # Learning filter systems: which one built the feed, the length of its period (mean of the channels, hours),
+    # how interesting each news is (0..1, NULL = not scored) and whether it is there to learn the user's taste.
+    _add_column("digests", "system", f"TEXT NOT NULL DEFAULT '{FilterSystem.RULES}'")
+    _add_column("digests", "hours", "REAL")
+    _add_column("digest_items", "score", "REAL")
+    _add_column("digest_items", "explored", f"INTEGER NOT NULL DEFAULT {ItemExplored.NO}")
     # Red counter on the Watch tab.
     _add_column("watch_items", "unseen", f"INTEGER NOT NULL DEFAULT {WatchUnseen.NO}")
     # Items hidden by rules deleted before deleting a rule brought its items back.
     show_items_without_rule()
 
 
-# Posts with no text are hidden by no rule: they stay hidden.
-_HAS_TEXT = "(COALESCE(merged_text, '') <> '' OR COALESCE(text_html, '') <> '')"
+# Posts with no text and news hidden by their score (learning systems) are hidden by no rule: they stay hidden.
+_HIDDEN_BY_RULE = "score IS NULL AND (COALESCE(merged_text, '') <> '' OR COALESCE(text_html, '') <> '')"
 
 
 def show_items_without_rule() -> None:
@@ -347,11 +403,11 @@ def show_items_without_rule() -> None:
     execute(
         "UPDATE digests SET hidden = hidden - c.n, shown = shown + c.n "
         "FROM (SELECT digest_id, COUNT(*) AS n FROM digest_items WHERE decision = ? AND rule_id IS NULL "
-        f"AND {_HAS_TEXT} GROUP BY digest_id) AS c WHERE digests.id = c.digest_id",
+        f"AND {_HIDDEN_BY_RULE} GROUP BY digest_id) AS c WHERE digests.id = c.digest_id",
         (Decision.HIDE,),
     )
     execute(
-        f"UPDATE digest_items SET decision = ?, reason = NULL WHERE decision = ? AND rule_id IS NULL AND {_HAS_TEXT}",
+        f"UPDATE digest_items SET decision = ?, reason = NULL WHERE decision = ? AND rule_id IS NULL AND {_HIDDEN_BY_RULE}",
         (Decision.SHOW, Decision.HIDE),
     )
 
@@ -376,6 +432,16 @@ def execute(sql: str, params: tuple = ()) -> int:
         cur = _conn.execute(sql, params)
         _conn.commit()
         return cur.lastrowid
+
+
+def recount_digest(digest_id: int) -> None:
+    """Counters of a digest from its items."""
+    execute(
+        "UPDATE digests SET shown = c.shown, hidden = c.hidden FROM ("
+        "SELECT COALESCE(SUM(decision = ?), 0) AS shown, COALESCE(SUM(decision = ?), 0) AS hidden "
+        "FROM digest_items WHERE digest_id = ?) AS c WHERE id = ?",
+        (Decision.SHOW, Decision.HIDE, digest_id, digest_id),
+    )
 
 
 @contextmanager

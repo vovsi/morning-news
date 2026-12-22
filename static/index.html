@@ -214,6 +214,7 @@
         <button class="side-tab active" data-panel="telegram"><i data-lucide="send"></i><span>Telegram</span></button>
         <button class="side-tab" data-panel="channels"><i data-lucide="radio-tower"></i><span data-i18n="side.channels"></span></button>
         <button class="side-tab" data-panel="profile"><i data-lucide="user-round"></i><span data-i18n="side.profile"></span></button>
+        <button class="side-tab" data-panel="filter"><i data-lucide="sliders-horizontal"></i><span data-i18n="side.filter"></span></button>
         <button class="side-tab" data-panel="prefs"><i data-lucide="filter"></i><span data-i18n="side.prefs"></span></button>
         <button class="side-tab" data-panel="llm"><i data-lucide="cpu"></i><span data-i18n="side.llm"></span></button>
         <button class="side-tab" data-panel="morning"><i data-lucide="alarm-clock"></i><span data-i18n="side.morning"></span></button>
@@ -255,8 +256,16 @@
           </div>
         </div>
 
+        <!-- News filter: which system builds the feed -->
+        <div class="card panel hidden" id="panel-filter">
+          <h2><i data-lucide="sliders-horizontal"></i> <span data-i18n="filter.title"></span></h2>
+          <p class="muted" data-i18n="filter.hint"></p>
+          <div id="filter-body"></div>
+        </div>
+
         <div class="card panel hidden" id="panel-prefs">
           <h2><i data-lucide="filter"></i> <span data-i18n="prefs.title"></span></h2>
+          <div class="callout hidden" id="prefs-off"><i data-lucide="info"></i><p></p></div>
           <p class="muted" data-i18n-html="prefs.hint"></p>
           <form id="filter-form">
             <textarea id="filter-input" rows="3" data-i18n-placeholder="prefs.placeholder"></textarea>

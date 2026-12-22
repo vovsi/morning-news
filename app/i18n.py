@@ -249,7 +249,48 @@ MESSAGES: dict[str, dict[str, str]] = {
         Lang.EN: "Report not found",
         Lang.RU: "Отчёт не найден",
     },
+    # Learning filter systems
+    "taste.unknown_system": {
+        Lang.EN: "Unknown filter system",
+        Lang.RU: "Неизвестная система фильтра",
+    },
+    "taste.bad_per_day": {
+        Lang.EN: "News a day: from {low} to {high}",
+        Lang.RU: "Новостей в сутки: от {low} до {high}",
+    },
+    "taste.no_marks_in_rules": {
+        Lang.EN: "This feed was built by system 1.0, which doesn't learn from marks",
+        Lang.RU: "Эту ленту собрала система 1.0, она не учится на отметках",
+    },
+    "taste.unknown_mark": {
+        Lang.EN: "Unknown mark",
+        Lang.RU: "Неизвестная отметка",
+    },
+    "taste.disliked": {
+        Lang.EN: "You marked it as not interesting",
+        Lang.RU: "Вы отметили: не интересно",
+    },
+    "taste.score": {
+        Lang.EN: "Interest {percent}%",
+        Lang.RU: "Интерес {percent} %",
+    },
+    "taste.like_disliked": {
+        Lang.EN: "like the uninteresting “{text}”",
+        Lang.RU: "похоже на неинтересное: «{text}»",
+    },
+    "taste.like_liked": {
+        Lang.EN: "like the interesting “{text}”",
+        Lang.RU: "похоже на интересное: «{text}»",
+    },
+    "taste.not_rated": {
+        Lang.EN: "the AI didn't rate it",
+        Lang.RU: "нейросеть не дала оценку",
+    },
     # LM Studio
+    "llm.no_embedding": {
+        Lang.EN: "LM Studio has no embedding model {model}: download it or set EMBEDDING_MODEL in .env ({body})",
+        Lang.RU: "В LM Studio нет embedding-модели {model}: скачайте её или укажите EMBEDDING_MODEL в .env ({body})",
+    },
     "llm.unavailable_url": {
         Lang.EN: "LM Studio is unavailable ({url}): {error}",
         Lang.RU: "LM Studio недоступна ({url}): {error}",

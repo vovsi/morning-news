@@ -10,11 +10,11 @@ from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, time as dtime, timedelta, timezone
 from typing import Any, Awaitable, Callable
 
-from . import archive, db
+from . import archive, db, ranking, taste
 from .profile import user_profile
 from .config import settings
 from . import dedup
-from .db import ChannelState, Decision, DigestStatus, ItemRestored, RuleState
+from .db import ChannelState, Decision, DigestStatus, FilterSystem, ItemExplored, ItemRestored, Mark, RuleState
 from .i18n import t
 from .llm import LLMError, LLMService
 from .rules import resolve_decision
@@ -52,6 +52,7 @@ class Progress:
     errors: int = 0
     llm_used: bool = False
     refilter: bool = False  # re-filtering items already in the feed, not building a digest
+    reranked: bool = False  # ...and every unread item is decided anew, not only hidden by the rules
     period_from: str = ""
     period_to: str = ""
     error: str | None = None
@@ -73,6 +74,17 @@ class Progress:
         for key in ("started_at", "filter_started_at", "finished_at"):
             data.pop(key)
         return data
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """What a filter system decided about a news."""
+    decision: str
+    reason: str | None = None
+    rule_id: int | None = None      # 1.0
+    relevance: int | None = None    # 1.0
+    score: float | None = None      # learning systems
+    explored: int = ItemExplored.NO
 
 
 TAG_RE = re.compile(r"<[^>]+>")
@@ -115,6 +127,14 @@ def default_since() -> datetime:
     return start.astimezone(timezone.utc)
 
 
+def _digest_hours(digest: dict) -> float:
+    """Length of the digest's period; digests made before it was stored: from the start to the end."""
+    if digest["hours"] is not None:
+        return digest["hours"]
+    start, end = (datetime.fromisoformat(digest[key]) for key in ("period_from", "period_to"))
+    return max(0.0, (end - start).total_seconds() / 3600)
+
+
 def day_start(day: date) -> datetime:
     """Start of the day in the configured timezone, as UTC."""
     return datetime.combine(day, dtime.min, settings.timezone).astimezone(timezone.utc)
@@ -141,10 +161,15 @@ async def group_posts(
     return [(posts[kept], [posts[i] for i in copies]) for kept, copies in groups.items()]
 
 
+def _active_rules() -> list[dict]:
+    return db.query("SELECT id, rule FROM filters WHERE active = ? ORDER BY id", (RuleState.ACTIVE,))
+
+
 class DigestRunner:
     def __init__(self, telegram: TelegramService, llm: LLMService) -> None:
         self.telegram = telegram
         self.llm = llm
+        self.ranker = taste.Ranker(llm)
         self.state = Progress()
         self._task: asyncio.Task | None = None
         self._llm_ok = True  # the LLM failed during this run: skip further optional calls
@@ -184,9 +209,14 @@ class DigestRunner:
         )
         if not channels:
             raise DigestError(t("digest.no_channels"))
-        rules = db.query("SELECT id, rule FROM filters WHERE active = ? ORDER BY id", (RuleState.ACTIVE,))
-        if rules:
-            await self.llm.current_model()  # fail fast if LM Studio is down
+        system = taste.system()
+        learning = system in FilterSystem.LEARNING
+        rules = [] if learning else _active_rules()
+        # Fail fast if LM Studio is down.
+        if learning:
+            await self.ranker.check(system)
+        elif rules:
+            await self.llm.current_model()
 
         until = datetime.now(timezone.utc)
         if custom:
@@ -199,10 +229,12 @@ class DigestRunner:
                 watermark = channel.get("fetched_until")
                 channel["since"] = datetime.fromisoformat(watermark) if watermark else fallback
         since = min(channel["since"] for channel in channels)
+        # The mean: one new channel read since yesterday must not make the whole feed longer.
+        hours = sum((until - channel["since"]).total_seconds() for channel in channels) / len(channels) / 3600
 
         digest_id = db.execute(
-            "INSERT INTO digests(status, period_from, period_to, started_at) VALUES(?, ?, ?, ?)",
-            (DigestStatus.RUNNING, since.isoformat(), until.isoformat(), db.now_iso()),
+            "INSERT INTO digests(status, period_from, period_to, started_at, system, hours) VALUES(?, ?, ?, ?, ?, ?)",
+            (DigestStatus.RUNNING, since.isoformat(), until.isoformat(), db.now_iso(), system, max(hours, 0)),
         )
         self.state = Progress(
             running=True,
@@ -210,13 +242,15 @@ class DigestRunner:
             status=DigestStatus.RUNNING,
             phase=Phase.COLLECTING,
             channels_total=len(channels),
-            llm_used=bool(rules),
+            llm_used=learning or bool(rules),
             period_from=since.isoformat(),
             period_to=until.isoformat(),
             started_at=time.monotonic(),
         )
         self._llm_ok = True
-        self._task = asyncio.create_task(self._run(digest_id, channels, rules, until, move_watermarks=not custom))
+        self._task = asyncio.create_task(self._run(
+            digest_id, channels, rules, until, move_watermarks=not custom, system=system, hours=max(hours, 0),
+        ))
         return digest_id
 
     async def cancel(self) -> None:
@@ -224,15 +258,23 @@ class DigestRunner:
             self._task.cancel()
 
     async def refilter(self, digest_id: int, item_ids: list[int]) -> int:
-        """Check items shown in the feed against the current rules again; matching ones get hidden.
+        """Filter the feed again with the filter system chosen now.
 
+        1.0 on its own feed: items shown are checked against the current rules, matching ones get hidden.
+        Otherwise every item the user hasn't read or marked is decided anew, hidden ones too.
         Items the user brought back with "Wrongly hidden" are left alone.
         """
         if self.running:
             raise DigestError(t("digest.running"))
-        rules = db.query("SELECT id, rule FROM filters WHERE active = ? ORDER BY id", (RuleState.ACTIVE,))
-        if not rules:
+        system = taste.system()
+        rules = [] if system in FilterSystem.LEARNING else _active_rules()
+        if system == FilterSystem.RULES and not rules:
             raise DigestError(t("digest.no_rules"))
+        digest = db.query_one("SELECT * FROM digests WHERE id = ?", (digest_id,))
+        if digest is None:
+            raise DigestError(t("api.digest_not_found"))
+        if system != FilterSystem.RULES or digest["system"] != system:
+            return await self._start_rerank(digest, system, rules)
         ids = list(dict.fromkeys(item_ids))
         items = []
         if ids:
@@ -261,6 +303,93 @@ class DigestRunner:
         self._task = asyncio.create_task(self._refilter_run(digest_id, items, rules))
         return digest_id
 
+    async def _start_rerank(self, digest: dict, system: str, rules: list[dict]) -> int:
+        marks = ",".join("?" * len(Mark.EXPLICIT))
+        items = [item for item in db.query(
+            "SELECT id, channel_title, text_html, merged_text FROM digest_items i "
+            "WHERE digest_id = ? AND restored = ? AND (seen_at IS NULL OR decision = ?) AND NOT EXISTS ("
+            f"SELECT 1 FROM taste_marks m WHERE m.item_id = i.id AND m.mark IN ({marks})) ORDER BY posted_at, id",
+            (digest["id"], ItemRestored.NO, Decision.HIDE, *Mark.EXPLICIT),
+        ) if item_text(item)]
+        if not items:
+            raise DigestError(t("digest.nothing_to_refilter"))
+        if rules:
+            await self.llm.current_model()
+        else:
+            await self.ranker.check(system)
+        now = time.monotonic()
+        self.state = Progress(
+            running=True, digest_id=digest["id"], status=DigestStatus.RUNNING, phase=Phase.FILTERING,
+            total=len(items), llm_used=True, refilter=True, reranked=True, started_at=now, filter_started_at=now,
+        )
+        self._task = asyncio.create_task(self._rerank_run(digest, items, system, rules))
+        return digest["id"]
+
+    async def _rerank_run(self, digest: dict, items: list[dict], system: str, rules: list[dict]) -> None:
+        """Nothing is changed until every item is decided: a cancelled or failed run leaves the feed as it was."""
+        st = self.state
+        status, error = DigestStatus.DONE, None
+        profile = user_profile()
+        slots = asyncio.Semaphore(settings.llm_concurrency)
+
+        async def by_rules(item: dict) -> Verdict:
+            async with slots:
+                verdict = await self._evaluate(item_text(item), item["channel_title"], rules, profile)
+            st.processed += 1
+            return verdict
+
+        try:
+            if system == FilterSystem.RULES:
+                verdicts = list(await asyncio.gather(*(by_rules(item) for item in items)))
+            else:
+                # News already read in this feed have used up a part of its budget.
+                read = db.query_one(
+                    "SELECT COUNT(*) AS n FROM digest_items WHERE digest_id = ? AND decision = ? AND seen_at IS NOT NULL",
+                    (digest["id"], Decision.SHOW),
+                )["n"]
+                budget = max(1, ranking.day_budget(taste.news_per_day(), _digest_hours(digest)) - read)
+                news = [taste.News(item["channel_title"], item_text(item)) for item in items]
+                verdicts = await self._rank(system, news, profile, budget)
+            with db.transaction() as conn:
+                for item, v in zip(items, verdicts):
+                    conn.execute(
+                        "UPDATE digest_items SET decision = ?, reason = ?, rule_id = ?, personal_relevance = ?, "
+                        "score = ?, explored = ? WHERE id = ?",
+                        (v.decision, v.reason, v.rule_id, v.relevance, v.score, v.explored, item["id"]),
+                    )
+                conn.execute("UPDATE digests SET system = ? WHERE id = ?", (system, digest["id"]))
+            db.recount_digest(digest["id"])
+            st.shown = sum(v.decision == Decision.SHOW for v in verdicts)
+            st.hidden = len(verdicts) - st.shown
+        except asyncio.CancelledError:
+            status, error = DigestStatus.CANCELLED, t("digest.cancelled")
+        except Exception as e:
+            log.exception("filtering digest %s again failed", digest["id"])
+            status, error = DigestStatus.FAILED, str(e)
+        finally:
+            st.running = False
+            st.phase = Phase.DONE
+            st.status = status
+            st.error = error
+            st.finished_at = time.monotonic()
+
+    async def _rank(self, system: str, news: list[taste.News], profile: str | None, budget: int) -> list[Verdict]:
+        """Verdicts of a learning system: the best news within the budget are shown."""
+        def done(n: int) -> None:
+            self.state.processed += n
+
+        scores = await self.ranker.score(system, news, profile, done)
+        choice = ranking.select(scores, budget)
+        return [
+            Verdict(
+                Decision.SHOW if i in choice.shown else Decision.HIDE,
+                reason=t("taste.score", percent=round(score.value * 100)) + (f" · {score.reason}" if score.reason else ""),
+                score=score.value,
+                explored=ItemExplored.YES if i in choice.explored else ItemExplored.NO,
+            )
+            for i, score in enumerate(scores)
+        ]
+
     async def _refilter_run(self, digest_id: int, items: list[dict], rules: list[dict]) -> None:
         st = self.state
         status, error = DigestStatus.DONE, None
@@ -269,14 +398,12 @@ class DigestRunner:
 
         async def worker(item: dict) -> None:
             async with semaphore:
-                decision, reason, rule_id, relevance = await self._evaluate(
-                    item_text(item), item["channel_title"], rules, profile,
-                )
-                if decision == Decision.HIDE:
+                verdict = await self._evaluate(item_text(item), item["channel_title"], rules, profile)
+                if verdict.decision == Decision.HIDE:
                     db.execute(
                         "UPDATE digest_items SET decision = ?, reason = ?, rule_id = ?, personal_relevance = ? "
                         "WHERE id = ? AND decision = ?",
-                        (Decision.HIDE, reason, rule_id, relevance, item["id"], Decision.SHOW),
+                        (Decision.HIDE, verdict.reason, verdict.rule_id, verdict.relevance, item["id"], Decision.SHOW),
                     )
                     db.execute(
                         "UPDATE digests SET hidden = hidden + 1, shown = shown - 1 WHERE id = ?",
@@ -287,7 +414,7 @@ class DigestRunner:
                     # Replace the reason of the previous check (e.g. an old LLM error).
                     db.execute(
                         "UPDATE digest_items SET reason = ?, personal_relevance = ? WHERE id = ? AND decision = ?",
-                        (reason, relevance, item["id"], Decision.SHOW),
+                        (verdict.reason, verdict.relevance, item["id"], Decision.SHOW),
                     )
                     st.shown += 1
                 st.processed += 1
@@ -308,6 +435,7 @@ class DigestRunner:
 
     async def _run(
         self, digest_id: int, channels: list[dict], rules: list[dict], until: datetime, move_watermarks: bool = True,
+        system: str = FilterSystem.RULES, hours: float = 24,
     ) -> None:
         st = self.state
         status, error = DigestStatus.DONE, None
@@ -325,9 +453,13 @@ class DigestRunner:
             # Only LLM calls are limited here: media downloads run alongside them.
             llm_slots = asyncio.Semaphore(settings.llm_concurrency)
             profile = user_profile()
-            await asyncio.gather(*(
-                self._process(digest_id, post, rules, profile, copies, llm_slots) for post, copies in unique
-            ))
+            if system in FilterSystem.LEARNING:
+                budget = ranking.day_budget(taste.news_per_day(), hours)
+                await self._process_ranked(digest_id, unique, system, profile, budget, llm_slots)
+            else:
+                await asyncio.gather(*(
+                    self._process(digest_id, post, rules, profile, copies, llm_slots) for post, copies in unique
+                ))
             for channel in fetched if move_watermarks else []:
                 db.execute(
                     "UPDATE channels SET fetched_until = ? WHERE id = ?",
@@ -402,24 +534,22 @@ class DigestRunner:
             log.info("removed %s duplicates of %s posts", self.state.duplicates, len(posts))
         return groups
 
-    async def _evaluate(
-        self, text: str, channel_title: str, rules: list[dict], profile: str | None,
-    ) -> tuple[str, str | None, int | None, int | None]:
-        """Decision, reason, hiding rule id and personal relevance for one post.
+    async def _evaluate(self, text: str, channel_title: str, rules: list[dict], profile: str | None) -> Verdict:
+        """The verdict of 1.0 on one post.
 
         Any LLM failure shows the post unfiltered — the feed never breaks because of the model.
         """
         if not text.strip():
             # A picture, a file, an audio with no words: nothing to read in the feed.
-            return Decision.HIDE, t("digest.empty_post"), None, None
+            return Verdict(Decision.HIDE, t("digest.empty_post"))
         if not rules:
-            return Decision.SHOW, None, None, None
+            return Verdict(Decision.SHOW)
         try:
             verdict = await self.llm.decide(text, channel_title, rules, profile)
         except LLMError as e:
             log.warning("LLM failed for a post of %s, shown unfiltered: %s", channel_title, e)
             self.state.errors += 1
-            return Decision.SHOW, t("digest.llm_error", error=e), None, None
+            return Verdict(Decision.SHOW, t("digest.llm_error", error=e))
 
         resolution = resolve_decision(
             verdict.matched_rule_ids,
@@ -432,7 +562,7 @@ class DigestRunner:
             # The reason shown to the user is the rule itself.
             reason = next(rule["rule"] for rule in rules if rule["id"] == resolution.rule_id)
             db.execute("UPDATE filters SET hits = hits + 1 WHERE id = ?", (resolution.rule_id,))
-        return resolution.decision, reason, resolution.rule_id, verdict.personal_relevance
+        return Verdict(resolution.decision, reason, resolution.rule_id, verdict.personal_relevance)
 
     async def _process(
         self,
@@ -443,22 +573,56 @@ class DigestRunner:
         copies: list[Post] | None = None,
         llm_slots: asyncio.Semaphore | None = None,
     ) -> None:
-        st = self.state
         copies = copies or []
         llm_slots = llm_slots or asyncio.Semaphore(1)
 
-        async def judge() -> tuple[str | None, tuple[str, str | None, int | None, int | None]]:
+        async def judge() -> tuple[str | None, Verdict]:
             async with llm_slots:
                 merged = await self._combine(post, copies) if copies else None
-                verdict = await self._evaluate(merged or post.text_plain, post.channel["title"], rules, profile)
-            return merged, verdict
+                return merged, await self._evaluate(merged or post.text_plain, post.channel["title"], rules, profile)
 
         # Media is kept for hidden items too: "Wrongly hidden" brings them back intact.
         # It downloads while the LLM works, so the model never waits for Telegram.
-        (merged_text, (decision, reason, rule_id, relevance)), all_media = await asyncio.gather(
-            judge(),
-            asyncio.gather(*(self._media(digest_id, member) for member in [post, *copies])),
-        )
+        (merged_text, verdict), all_media = await asyncio.gather(judge(), self._all_media(digest_id, post, copies))
+        self._store(digest_id, post, copies, merged_text, all_media, verdict)
+        self.state.processed += 1
+
+    async def _process_ranked(
+        self, digest_id: int, groups: list[tuple[Post, list[Post]]], system: str, profile: str | None, budget: int,
+        llm_slots: asyncio.Semaphore,
+    ) -> None:
+        """A learning system compares all the news with each other, so nothing is stored until all of them are scored."""
+        async def combine(post: Post, copies: list[Post]) -> str | None:
+            if not copies:
+                return None
+            async with llm_slots:
+                return await self._combine(post, copies)
+
+        media = asyncio.gather(*(self._all_media(digest_id, post, copies) for post, copies in groups))
+        try:
+            merged = await asyncio.gather(*(combine(post, copies) for post, copies in groups))
+            texts = [combined or post.text_plain for combined, (post, _) in zip(merged, groups)]
+            with_text = [i for i, text in enumerate(texts) if text.strip()]
+            self.state.processed += len(groups) - len(with_text)
+            ranked = await self._rank(
+                system, [taste.News(groups[i][0].channel["title"], texts[i]) for i in with_text], profile, budget,
+            )
+            all_media = await media
+        except BaseException:
+            media.cancel()
+            raise
+        verdicts = dict(zip(with_text, ranked))
+        empty = Verdict(Decision.HIDE, t("digest.empty_post"))
+        for i, (post, copies) in enumerate(groups):
+            self._store(digest_id, post, copies, merged[i], all_media[i], verdicts.get(i, empty))
+
+    async def _all_media(self, digest_id: int, post: Post, copies: list[Post]) -> list[list[dict[str, str]]]:
+        return await asyncio.gather(*(self._media(digest_id, member) for member in [post, *copies]))
+
+    def _store(
+        self, digest_id: int, post: Post, copies: list[Post], merged_text: str | None,
+        all_media: list[list[dict[str, str]]], verdict: Verdict,
+    ) -> None:
         media = all_media[0]
         sources = None
         if copies:
@@ -471,7 +635,7 @@ class DigestRunner:
         db.execute(
             "INSERT INTO digest_items(digest_id, channel_title, channel_username, channel_avatar, message_id, "
             "posted_at, text_html, link, media, decision, reason, rule_id, personal_relevance, also_in, "
-            "merged_text, sources) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "merged_text, sources, score, explored) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 digest_id,
                 post.channel["title"],
@@ -482,20 +646,21 @@ class DigestRunner:
                 post.text_html,
                 post.link,
                 json.dumps(media, ensure_ascii=False),
-                decision,
-                reason,
-                rule_id,
-                relevance,
+                verdict.decision,
+                verdict.reason,
+                verdict.rule_id,
+                verdict.relevance,
                 json.dumps(_also_in(copies), ensure_ascii=False) if copies else None,
                 merged_text,
                 json.dumps(sources, ensure_ascii=False) if sources else None,
+                verdict.score,
+                verdict.explored,
             ),
         )
-        st.processed += 1
-        if decision == Decision.SHOW:
-            st.shown += 1
+        if verdict.decision == Decision.SHOW:
+            self.state.shown += 1
         else:
-            st.hidden += 1
+            self.state.hidden += 1
 
     async def _media(self, digest_id: int, post: Post) -> list[dict[str, str]]:
         # Per channel folder: message ids of different channels collide.

@@ -234,6 +234,15 @@ textarea { resize: vertical; }
 .post-actions { margin-left: auto; display: flex; align-items: center; gap: 2px; }
 .dislike-btn { color: var(--muted); font-weight: 600; }
 .dislike-btn:hover { color: var(--text); }
+.like-btn { color: var(--muted); }
+.like-btn.active { color: var(--ok); }
+.like-btn.active svg.lucide { fill: color-mix(in srgb, var(--ok) 25%, transparent); }
+.post-channel .badge { font-weight: 500; vertical-align: 1px; }
+/* A news marked "Not interesting", folded in place. */
+.marked-line { display: flex; align-items: center; gap: 10px; padding: 8px 14px; font-size: 14px; box-shadow: none; }
+.marked-line > svg.lucide { width: 16px; height: 16px; color: var(--muted); flex-shrink: 0; }
+.marked-line .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.marked-line .btn { flex-shrink: 0; }
 .text-btn { color: var(--muted); font-weight: 600; }
 .text-btn:hover { color: var(--text); }
 .text-btn.loading svg.lucide { animation: spin 1s linear infinite; }
@@ -513,6 +522,12 @@ a.m.is-video { display: block; position: relative; cursor: pointer; }
   .select-wrap select { min-width: 0; }
   .dislike-btn span, .text-btn:not(.on-media) span { display: none; }
 }
+@media (max-width: 600px) {
+  /* The buttons don't fit next to the channel: they go below it. */
+  .post-head { flex-wrap: wrap; row-gap: 8px; }
+  .post-head > div:not(.post-actions, .avatar) { flex: 1; min-width: 0; }
+  .post-actions { width: 100%; justify-content: flex-end; }
+}
 
 /* merge rules */
 .merge-box { width: min(720px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; }
@@ -710,3 +725,24 @@ a.m.is-video { display: block; position: relative; cursor: pointer; }
 .morning-choice { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 40px; }
 .morning-choice .switch svg { width: 16px; height: 16px; color: var(--muted, inherit); }
 .morning-choice .select-wrap select { min-width: 190px; }
+
+/* Settings → News filter */
+.filter-systems { display: flex; flex-direction: column; gap: 10px; margin: 14px 0 18px; }
+.filter-system { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+.filter-system.active { border-color: var(--accent); background: var(--accent-soft); }
+.filter-system label { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.filter-system label > input { width: auto; flex: none; margin: 5px 0 0; accent-color: var(--accent); }
+.filter-system label > svg.lucide { width: 18px; height: 18px; margin-top: 2px; color: var(--accent); flex-shrink: 0; }
+.filter-system label .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.filter-system label .muted { font-size: 14px; }
+.filter-stats { margin: 10px 0 0 52px; }
+p.filter-stats { font-size: 13px; }
+.filter-system > .btn, .filter-memo, .filter-days { margin: 10px 0 0 52px; }
+.filter-system.active .badge { background: var(--surface); }
+.filter-days { display: flex; gap: 8px; }
+.filter-day { display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--muted); font-size: 11px; }
+.filter-bar { width: 22px; height: 36px; display: flex; align-items: flex-end; border-radius: 4px; background: color-mix(in srgb, var(--muted) 14%, transparent); overflow: hidden; }
+.filter-bar i { display: block; width: 100%; background: var(--accent); }
+.filter-memo summary { cursor: pointer; font-size: 14px; }
+.filter-memo pre { white-space: pre-wrap; font: inherit; font-size: 14px; margin: 6px 0 0; }
+#news-per-day { width: 110px; }
