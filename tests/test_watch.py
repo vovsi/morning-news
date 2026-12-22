@@ -1,10 +1,12 @@
 """Watch page: parsing Google results, merging queries, status changes, a whole check with a fake AI and search."""
 import asyncio
+import dataclasses
 
+import httpx
 import pytest
 
 from app import db, watch
-from app.i18n import Lang, set_lang
+from app.i18n import Lang, set_lang, t
 from app.llm import LLMService
 
 RSS = """<rss><channel><item><title>Season 3 is out - The Site</title><link>https://news.google.com/a</link>
@@ -53,10 +55,10 @@ def run_check(monkeypatch, status, fail=False):
         assert "[1] 2026-12-10 · The Site · Season 3 is out" in user
         return f'{{"answer": "Да", "status": "{status}", "when": "", "sources": [1, 1, 9]}}'
 
-    async def search(http, query, lang):
+    async def search(http, queries):
         if fail:
             raise watch.WatchError("down")
-        return watch.parse_news(RSS)
+        return watch.parse_news(RSS), None
 
     monkeypatch.setattr(LLMService, "chat", chat)
     monkeypatch.setattr(watch, "search", search)
@@ -87,3 +89,49 @@ def test_failed_check_keeps_the_last_answer(monkeypatch):
     run_check(monkeypatch, "happened")
     failed = run_check(monkeypatch, "not_yet", fail=True)
     assert failed["error"] == "down" and failed["result"]["status"] == "happened"
+
+
+def run_search(monkeypatch, status, body, news_ok=True, key="k"):
+    calls = []
+
+    def handle(request):
+        calls.append(request)
+        if request.url.host == "api.tavily.com":
+            return httpx.Response(status, json=body)
+        return httpx.Response(200 if news_ok else 503, text=RSS)
+
+    monkeypatch.setattr(watch, "settings", dataclasses.replace(watch.settings, tavily_api_key=key))
+
+    async def main():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
+            return await watch.search(http, [{"query": "q", "lang": "en"}])
+
+    return asyncio.run(main()), calls
+
+
+TAVILY = {"results": [{"title": "Buy", "url": "https://www.shop.com/x", "content": "In\n stock",
+                       "published_date": "Fri, 11 Dec 2026 08:00:00 GMT"}, {"title": "Old", "url": "https://o.com", "published_date": None}]}
+
+
+def test_web_and_news_results_are_combined(monkeypatch):
+    (results, error), calls = run_search(monkeypatch, 200, TAVILY)
+    assert error is None and [x["title"] for x in results] == ["Buy", "Season 3 is out", "Old"]
+    assert results[0] == {"title": "Buy", "link": "https://www.shop.com/x", "source": "shop.com",
+                          "date": "2026-12-11", "snippet": "In stock"}
+    assert results[2]["date"] == ""
+
+
+def test_news_only_without_a_key(monkeypatch):
+    (results, error), calls = run_search(monkeypatch, 200, TAVILY, key="")
+    assert error is None and len(results) == 1 and len(calls) == 1
+
+
+@pytest.mark.parametrize("status, key", [(401, "watch.web_bad_key"), (432, "watch.web_limit"), (429, "watch.web_limit")])
+def test_failed_web_search_leaves_news_and_tells_why(monkeypatch, status, key):
+    (results, error), _ = run_search(monkeypatch, status, {"detail": {"error": "x"}})
+    assert [x["title"] for x in results] == ["Season 3 is out"] and error == t(key)
+
+
+def test_error_when_nothing_could_be_searched(monkeypatch):
+    with pytest.raises(watch.WatchError):
+        run_search(monkeypatch, 500, {}, news_ok=False)

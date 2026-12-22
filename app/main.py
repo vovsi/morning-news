@@ -979,7 +979,7 @@ async def chats_sources_delete(source_id: int):
 # ---------- watch ----------
 
 def _watch_payload() -> dict:
-    return {"items": watch.items(), "web_search": bool(settings.serper_api_key), **watch_runner.state()}
+    return {"items": watch.items(), "web_search": bool(settings.tavily_api_key), **watch_runner.state()}
 
 
 @app.get("/api/watch", summary="Things being watched with their last answers and the state of a check")
@@ -992,7 +992,7 @@ async def watch_add(body: WatchIn):
     return watch.add(body.text)
 
 
-@app.post("/api/watch/check", summary="Search Google for every watched thing (or one) and tell whether it has happened")
+@app.post("/api/watch/check", summary="Search the web for every watched thing (or one) and tell whether it has happened")
 async def watch_check(body: WatchCheckIn):
     """Runs in the background: the state and the answers come from GET /api/watch."""
     watch_runner.start(body.item_id)

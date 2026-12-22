@@ -2723,6 +2723,7 @@ function watchCard(x, d) {
     <div class="talk-badges">${badges}</div>
     ${r?.answer ? `<p class="talk-summary">${esc(r.answer)}</p>` : ""}
     ${x.error && !checking ? `<div class="watch-error">${esc(x.error)}</div>` : ""}
+    ${r?.web_error ? `<div class="watch-error">${esc(t("watch.web_error", { error: r.web_error }))}</div>` : ""}
     ${links ? `<div class="talk-links">${links}</div>` : ""}
     ${x.checked_at ? `<div class="watch-time muted" title="${esc((r?.queries || []).join("\n"))}">${esc(t("watch.checked_at", { time: fmtDateTime(x.checked_at) }))}</div>` : ""}
   </section>`;

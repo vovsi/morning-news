@@ -205,11 +205,12 @@ people just talk, not news channels. They never reach the feed, the rules or the
 
 The **Watch** tab follows things you wait for: “season 3 of The Sopranos”, “can I buy the Telepath clip”.
 
-- **Find out** checks every item (the round arrow on a card checks only that one): the AI makes 2–3 search queries, Google is searched, and the
+- **Find out** checks every item (the round arrow on a card checks only that one): the AI makes 2–3 search queries, the web is searched, and the
   AI answers from the results: *yes*, *announced*, *not yet* or *unclear*, with the date and links. A status that differs
   from the previous check is marked.
-- By default the search is Google News, which needs no key but gives headlines only. Google's ordinary results are closed to
-  scripts; for them (shops, official sites) put a key from [serper.dev](https://serper.dev) into `SERPER_API_KEY` in `.env`.
+- Google News is always searched: it needs no key but gives headlines only. For the rest of the web (shops, official sites)
+  put a key from [Tavily](https://app.tavily.com) into `TAVILY_API_KEY` in `.env`: 1000 free searches a month, one check of an
+  item takes 2–3. When Tavily fails or its limit is used up, the answer comes from Google News and the card says so.
 - `WATCH_MAX_RESULTS` (20): results given to the AI per item. Only the search queries leave the computer.
 
 ## Language

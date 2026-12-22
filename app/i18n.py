@@ -122,6 +122,18 @@ MESSAGES: dict[str, dict[str, str]] = {
         Lang.EN: "This is already being watched",
         Lang.RU: "За этим вы уже следите",
     },
+    "watch.web_bad_key": {
+        Lang.EN: "Tavily rejected the key: check TAVILY_API_KEY in .env",
+        Lang.RU: "Tavily не принял ключ: проверьте TAVILY_API_KEY в .env",
+    },
+    "watch.web_limit": {
+        Lang.EN: "The Tavily limit is used up",
+        Lang.RU: "Лимит запросов Tavily исчерпан",
+    },
+    "watch.web_failed": {
+        Lang.EN: "Tavily didn't answer: {error}",
+        Lang.RU: "Tavily не ответил: {error}",
+    },
     "watch.search_failed": {
         Lang.EN: "Google search failed: {error}",
         Lang.RU: "Поиск Google не сработал: {error}",

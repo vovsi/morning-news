@@ -97,10 +97,10 @@ class Settings:
     chat_reduce_topics: int = max(5, _int("CHAT_REDUCE_TOPICS", 60))
     keep_chat_reports: int = max(1, _int("KEEP_CHAT_REPORTS", 30))
 
-    # Watch page: Google results given to the AI per item at most.
+    # Watch page: search results given to the AI per item at most.
     watch_max_results: int = max(5, _int("WATCH_MAX_RESULTS", 20))
-    # Key of serper.dev: full Google web search. Empty = Google News, no key needed.
-    serper_api_key: str = _env("SERPER_API_KEY")
+    # Key of tavily.com: web search besides Google News. Empty = Google News only, no key needed.
+    tavily_api_key: str = _env("TAVILY_API_KEY")
 
     # Morning run (Mac agent, see mac/): not before this local time, once a day.
     morning_from: time = _time("MORNING_FROM", "07:00")

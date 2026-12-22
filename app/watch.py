@@ -1,6 +1,6 @@
-"""Watch page: things the user waits for ("season 3 of …", "can I buy …") checked with a Google search.
+"""Watch page: things the user waits for ("season 3 of …", "can I buy …") checked with a web search.
 
-For every item the AI makes search queries, Google is searched and the AI answers from the results
+For every item the AI makes search queries, Google News and the web (Tavily, needs a key) are searched and the AI answers from the results
 whether it has happened yet. Only the queries leave the computer.
 """
 import asyncio
@@ -22,7 +22,11 @@ from .llm import LLMContextOverflow, LLMError, LLMService
 log = logging.getLogger("morning-news.watch")
 
 NEWS_URL = "https://news.google.com/rss/search"
-SERPER_URL = "https://google.serper.dev/search"
+TAVILY_URL = "https://api.tavily.com/search"
+# Too many requests, the plan's or the key's credits are used up.
+TAVILY_LIMIT_CODES = (429, 432, 433)
+WEB_RESULTS = 10
+SNIPPET_CHARS = 500
 SEARCH_TIMEOUT = 20
 MAX_TEXT_CHARS = 300
 # The answer is not asked for with fewer results than this when they don't fit into the model context.
@@ -36,6 +40,14 @@ class WatchError(Exception):
     pass
 
 
+def _day(value: Any) -> str:
+    """"Thu, 10 Dec 2026 08:00:00 GMT" → "2026-12-10"; empty if there is no date."""
+    try:
+        return parsedate_to_datetime(value or "").date().isoformat()
+    except (ValueError, TypeError):
+        return ""
+
+
 def parse_news(xml: str) -> list[dict]:
     """Google News RSS → [{"title", "link", "source", "date", "snippet"}]."""
     try:
@@ -45,29 +57,25 @@ def parse_news(xml: str) -> list[dict]:
     result = []
     for item in root.iter("item"):
         source = (item.findtext("source") or "").strip()
-        try:
-            date = parsedate_to_datetime(item.findtext("pubDate") or "").date().isoformat()
-        except (ValueError, TypeError):
-            date = ""
         result.append({
             "title": (item.findtext("title") or "").strip().removesuffix(f" - {source}"),
             "link": (item.findtext("link") or "").strip(),
-            "source": source, "date": date, "snippet": "",
+            "source": source, "date": _day(item.findtext("pubDate")), "snippet": "",
         })
     return result
 
 
-def parse_serper(data: dict) -> list[dict]:
-    """Google web results from Serper, in the same form as parse_news."""
+def parse_tavily(data: dict) -> list[dict]:
+    """Web results from Tavily, in the same form as parse_news."""
     return [
         {
             "title": str(x.get("title") or "").strip(),
-            "link": str(x.get("link") or "").strip(),
-            "source": httpx.URL(x["link"]).host.removeprefix("www.") if x.get("link") else "",
-            "date": str(x.get("date") or ""),
-            "snippet": str(x.get("snippet") or "").strip(),
+            "link": str(x.get("url") or "").strip(),
+            "source": httpx.URL(x["url"]).host.removeprefix("www.") if x.get("url") else "",
+            "date": _day(x.get("published_date")),
+            "snippet": " ".join(str(x.get("content") or "").split())[:SNIPPET_CHARS],
         }
-        for x in data.get("organic") or []
+        for x in data.get("results") or []
     ]
 
 
@@ -87,21 +95,52 @@ def merge_results(lists: list[list[dict]], limit: int) -> list[dict]:
     return result[:limit]
 
 
-async def search(http: httpx.AsyncClient, query: str, lang: str) -> list[dict]:
+def _http_error(e: Exception) -> str:
+    return f"HTTP {e.response.status_code}" if isinstance(e, httpx.HTTPStatusError) else repr(e)
+
+
+async def search_news(http: httpx.AsyncClient, query: str, lang: str) -> list[dict]:
     hl, gl = LOCALES[lang]
     try:
-        if settings.serper_api_key:
-            r = await http.post(SERPER_URL, json={"q": query, "hl": lang, "gl": gl.lower()},
-                                headers={"X-API-KEY": settings.serper_api_key})
-            r.raise_for_status()
-            return parse_serper(r.json())
         r = await http.get(NEWS_URL, params={"q": query, "hl": hl, "gl": gl, "ceid": f"{gl}:{lang}"})
         r.raise_for_status()
-        return parse_news(r.text)
-    except httpx.HTTPStatusError as e:
-        raise WatchError(t("watch.search_failed", error=f"HTTP {e.response.status_code}")) from e
+    except httpx.HTTPError as e:
+        raise WatchError(t("watch.search_failed", error=_http_error(e))) from e
+    return parse_news(r.text)
+
+
+async def search_web(http: httpx.AsyncClient, query: str) -> list[dict]:
+    try:
+        r = await http.post(
+            TAVILY_URL, headers={"Authorization": f"Bearer {settings.tavily_api_key}"},
+            json={"query": query, "search_depth": "basic", "max_results": WEB_RESULTS, "include_published_date": True},
+        )
+        if r.status_code == httpx.codes.UNAUTHORIZED:
+            raise WatchError(t("watch.web_bad_key"))
+        if r.status_code in TAVILY_LIMIT_CODES:
+            raise WatchError(t("watch.web_limit"))
+        r.raise_for_status()
+        return parse_tavily(r.json())
     except (httpx.HTTPError, ValueError) as e:
-        raise WatchError(t("watch.search_failed", error=repr(e))) from e
+        raise WatchError(t("watch.web_failed", error=_http_error(e))) from e
+
+
+async def search(http: httpx.AsyncClient, queries: list[dict]) -> tuple[list[dict], str | None]:
+    """Results of the web (if there is a key) and Google News together, and why the web search failed, if it did.
+
+    One of the two is enough; an error is raised only when nothing could be searched.
+    """
+    web = [search_web(http, q["query"]) for q in queries] if settings.tavily_api_key else []
+    news = [search_news(http, q["query"], q["lang"]) for q in queries]
+    answers = await asyncio.gather(*web, *news, return_exceptions=True)
+    failed = [x for x in answers if isinstance(x, BaseException)]
+    if len(failed) == len(answers):
+        raise failed[0]
+    web_error = next((str(x) for x in answers[:len(web)] if isinstance(x, BaseException)), None)
+    if web_error:
+        log.warning("web search failed: %s", web_error)
+    # Web results come first: they have text, news are headlines only.
+    return merge_results([x for x in answers if not isinstance(x, BaseException)], settings.watch_max_results), web_error
 
 
 def _view(row: dict) -> dict:
@@ -190,11 +229,7 @@ class WatchRunner:
     async def check(self, http: httpx.AsyncClient, text: str) -> dict:
         today = datetime.now(settings.timezone).date().isoformat()
         queries = await self.llm.watch_queries(text, today)
-        answers = await asyncio.gather(*(search(http, q["query"], q["lang"]) for q in queries), return_exceptions=True)
-        found = [x for x in answers if not isinstance(x, BaseException)]
-        if not found:
-            raise answers[0]
-        results = merge_results(found, settings.watch_max_results)
+        results, web_error = await search(http, queries)
         while True:
             try:
                 verdict = await self.llm.watch_verdict(text, today, results)
@@ -208,6 +243,7 @@ class WatchRunner:
             **verdict,
             "sources": [{k: results[n - 1][k] for k in ("title", "link", "source", "date")} for n in numbers],
             "queries": [q["query"] for q in queries],
+            "web_error": web_error,
         }
 
 
