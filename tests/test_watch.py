@@ -1,6 +1,8 @@
 """Watch page: parsing Google results, merging queries, status changes, a whole check with a fake AI and search."""
 import asyncio
 import dataclasses
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -162,4 +164,40 @@ def test_what_has_happened_is_checked_only_on_request(monkeypatch):
 def test_happened_without_sources_is_checked_again(monkeypatch):
     item = watch.add("Сезон 3")["id"]
     run_check(monkeypatch, "happened", sources="[]")
+    set_checked(item, days_ago=1)
     assert started_ids() == {item}
+
+
+def set_checked(item_id, days_ago):
+    moment = datetime.now(timezone.utc) - timedelta(days=days_ago)
+    db.execute("UPDATE watch_items SET checked_at = ? WHERE id = ?", (moment.isoformat(), item_id))
+
+
+def test_checked_today_is_skipped_until_tomorrow(monkeypatch):
+    item = watch.add("Сезон 3")["id"]
+    run_check(monkeypatch, "not_yet")
+    assert started_ids() == set()
+    assert started_ids(item) == {item}  # asked for this very one
+    new = watch.add("Сезон 4")["id"]
+    assert started_ids() == {new}
+    set_checked(item, days_ago=1)
+    assert started_ids() == {item, new}
+
+
+def test_day_is_local(monkeypatch):
+    monkeypatch.setattr(watch, "settings", dataclasses.replace(watch.settings, timezone=ZoneInfo("Europe/Kyiv")))
+
+    class Now(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 22, 22, 30, tzinfo=timezone.utc).astimezone(tz)  # 00:30 of the 23rd in Kyiv
+
+    monkeypatch.setattr(watch, "datetime", Now)
+    item = {"result": {"web_error": None}, "checked_at": "2026-12-22T21:30:00+00:00"}  # 23:30 of the 22nd
+    assert not watch.checked_today(item)
+    assert watch.checked_today({**item, "checked_at": "2026-12-22T22:10:00+00:00"})
+
+
+def test_check_without_the_web_is_repeated_the_same_day():
+    now = datetime.now(timezone.utc).isoformat()
+    assert not watch.checked_today({"result": {"web_error": "limit"}, "checked_at": now})

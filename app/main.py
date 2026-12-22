@@ -994,9 +994,12 @@ async def watch_add(body: WatchIn):
 
 @app.post("/api/watch/check", summary="Search the web for every watched thing that hasn't happened yet (or for one) and tell whether it has happened")
 async def watch_check(body: WatchCheckIn):
-    """Runs in the background: the state and the answers come from GET /api/watch."""
-    watch_runner.start(body.item_id)
-    return _watch_payload()
+    """Runs in the background: the state and the answers come from GET /api/watch.
+
+    `started` is false when everything has already been checked today.
+    """
+    started = watch_runner.start(body.item_id)
+    return {**_watch_payload(), "started": started}
 
 
 @app.delete("/api/watch/{item_id}", summary="Stop watching")

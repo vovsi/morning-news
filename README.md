@@ -208,6 +208,8 @@ The **Watch** tab follows things you wait for: “season 3 of The Sopranos”, �
 - **Find out** checks every item (the round arrow on a card checks only that one): the AI makes 2–3 search queries, the web is searched, and the
   AI answers from the results: *yes*, *announced*, *not yet* or *unclear*, with the date and links. A status that differs
   from the previous check is marked.
+- **Find out** searches for an item once a day (local time, `TZ`): pressed again the same day it skips what has been checked.
+  If Tavily failed, the item is tried again.
 - What has already happened (status *yes* with links) is skipped by **Find out**, so it doesn't use up the search limit;
   the round arrow still checks it.
 - Google News is always searched: it needs no key but gives headlines only. For the rest of the web (shops, official sites)

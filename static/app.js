@@ -2695,7 +2695,10 @@ function pollWatch() {
 }
 
 async function checkWatch(item_id = null) {
-  try { watching.data = await api("POST", "/api/watch/check", { item_id }); }
+  try {
+    watching.data = await api("POST", "/api/watch/check", { item_id });
+    if (!watching.data.started) toast(t("watch.checked_today"), "info");
+  }
   catch (e) { toast(e.message, "error"); }
   renderWatch();
   pollWatch();

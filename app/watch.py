@@ -150,6 +150,14 @@ def _view(row: dict) -> dict:
     return {**row, "result": result, "finished": finished}
 
 
+def checked_today(item: dict) -> bool:
+    """Already searched for this local day. A check without the web search (it failed) doesn't count."""
+    if not item["result"] or item["result"].get("web_error"):
+        return False
+    checked = datetime.fromisoformat(item["checked_at"]).astimezone(settings.timezone)
+    return checked.date() == datetime.now(settings.timezone).date()
+
+
 def items() -> list[dict]:
     return [_view(row) for row in db.query("SELECT * FROM watch_items ORDER BY id DESC")]
 
@@ -192,18 +200,26 @@ class WatchRunner:
     def state(self) -> dict[str, Any]:
         return {"running": self.running, "done": self.done, "total": self.total, "pending": sorted(self.pending)}
 
-    def start(self, item_id: int | None = None) -> None:
-        """Check all items that are not finished, or only the given one (finished or not)."""
+    def start(self, item_id: int | None = None) -> bool:
+        """Check all items that are neither finished nor checked today, or only the given one, whatever it is.
+
+        False: nothing to do, everything has been checked today.
+        """
         if self.running:
             raise WatchError(t("watch.running"))
         known = items()
         chosen = [item for item in known if (not item["finished"] if item_id is None else item["id"] == item_id)]
         if not chosen:
             raise WatchError(t("watch.all_finished" if known and item_id is None else "watch.empty"))
+        if item_id is None:
+            chosen = [item for item in chosen if not checked_today(item)]
+            if not chosen:
+                return False
         self.running, self.done, self.total = True, 0, len(chosen)
         self.pending = {item["id"] for item in chosen}
         # The task inherits the request's language (context variable).
         self._task = asyncio.create_task(self._run(chosen))
+        return True
 
     async def cancel(self) -> None:
         if self._task and not self._task.done():
