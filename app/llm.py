@@ -1054,7 +1054,8 @@ OUTAGE_MIN_CHARS = 1500
 
 WATCH_LANGS = ("en", "ru", "uk")
 WATCH_MAX_QUERIES = 3
-WATCH_STATUSES = ("happened", "announced", "not_yet", "unknown")
+WATCH_HAPPENED = "happened"
+WATCH_STATUSES = (WATCH_HAPPENED, "announced", "not_yet", "unknown")
 WATCH_QUERIES_SCHEMA = {
     "type": "object",
     "properties": {

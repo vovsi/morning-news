@@ -17,7 +17,7 @@ import httpx
 from . import db
 from .config import settings
 from .i18n import t
-from .llm import LLMContextOverflow, LLMError, LLMService
+from .llm import WATCH_HAPPENED, LLMContextOverflow, LLMError, LLMService
 
 log = logging.getLogger("morning-news.watch")
 
@@ -144,7 +144,10 @@ async def search(http: httpx.AsyncClient, queries: list[dict]) -> tuple[list[dic
 
 
 def _view(row: dict) -> dict:
-    return {**row, "result": json.loads(row["result"]) if row["result"] else None}
+    """`finished`: it has happened and the search confirms it, so it is not searched for any more."""
+    result = json.loads(row["result"]) if row["result"] else None
+    finished = bool(result) and result["status"] == WATCH_HAPPENED and bool(result["sources"])
+    return {**row, "result": result, "finished": finished}
 
 
 def items() -> list[dict]:
@@ -190,12 +193,13 @@ class WatchRunner:
         return {"running": self.running, "done": self.done, "total": self.total, "pending": sorted(self.pending)}
 
     def start(self, item_id: int | None = None) -> None:
-        """Check all items, or only the given one."""
+        """Check all items that are not finished, or only the given one (finished or not)."""
         if self.running:
             raise WatchError(t("watch.running"))
-        chosen = [item for item in items() if item_id is None or item["id"] == item_id]
+        known = items()
+        chosen = [item for item in known if (not item["finished"] if item_id is None else item["id"] == item_id)]
         if not chosen:
-            raise WatchError(t("watch.empty"))
+            raise WatchError(t("watch.all_finished" if known and item_id is None else "watch.empty"))
         self.running, self.done, self.total = True, 0, len(chosen)
         self.pending = {item["id"] for item in chosen}
         # The task inherits the request's language (context variable).

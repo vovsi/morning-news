@@ -2725,6 +2725,7 @@ function watchCard(x, d) {
     ${x.error && !checking ? `<div class="watch-error">${esc(x.error)}</div>` : ""}
     ${r?.web_error ? `<div class="watch-error">${esc(t("watch.web_error", { error: r.web_error }))}</div>` : ""}
     ${links ? `<div class="talk-links">${links}</div>` : ""}
+    ${x.finished && !checking ? `<div class="watch-time muted">${esc(t("watch.finished"))}</div>` : ""}
     ${x.checked_at ? `<div class="watch-time muted" title="${esc((r?.queries || []).join("\n"))}">${esc(t("watch.checked_at", { time: fmtDateTime(x.checked_at) }))}</div>` : ""}
   </section>`;
 }
@@ -2733,7 +2734,7 @@ function renderWatch() {
   const d = watching.data;
   if (!d) return;
   $("#watch-hint").textContent = t(d.web_search ? "watch.hint_web" : "watch.hint_news");
-  $("#btn-watch-check").disabled = d.running || !d.items.length;
+  $("#btn-watch-check").disabled = d.running || d.items.every(x => x.finished);
   $("#btn-watch-check span").textContent = d.running ? t("watch.progress", { done: d.done, total: d.total }) : t("watch.check");
   $("#watch-list").innerHTML = d.items.length ? d.items.map(x => watchCard(x, d)).join("")
     : `<div class="list-empty"><i data-lucide="radar"></i>${esc(t("watch.empty"))}</div>`;

@@ -208,6 +208,8 @@ The **Watch** tab follows things you wait for: “season 3 of The Sopranos”, �
 - **Find out** checks every item (the round arrow on a card checks only that one): the AI makes 2–3 search queries, the web is searched, and the
   AI answers from the results: *yes*, *announced*, *not yet* or *unclear*, with the date and links. A status that differs
   from the previous check is marked.
+- What has already happened (status *yes* with links) is skipped by **Find out**, so it doesn't use up the search limit;
+  the round arrow still checks it.
 - Google News is always searched: it needs no key but gives headlines only. For the rest of the web (shops, official sites)
   put a key from [Tavily](https://app.tavily.com) into `TAVILY_API_KEY` in `.env`: 1000 free searches a month, one check of an
   item takes 2–3. When Tavily fails or its limit is used up, the answer comes from Google News and the card says so.

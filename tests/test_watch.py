@@ -48,12 +48,12 @@ def test_add_rejects_empty_and_repeated():
             watch.add(text)
 
 
-def run_check(monkeypatch, status, fail=False):
+def run_check(monkeypatch, status, fail=False, sources="[1, 1, 9]"):
     async def chat(self, system, user, schema=None, max_tokens=None):
         if "queries" in schema["properties"]:
             return '{"queries": [{"query": "q", "lang": "en"}]}'
         assert "[1] 2026-12-10 · The Site · Season 3 is out" in user
-        return f'{{"answer": "Да", "status": "{status}", "when": "", "sources": [1, 1, 9]}}'
+        return f'{{"answer": "Да", "status": "{status}", "when": "", "sources": {sources}}}'
 
     async def search(http, queries):
         if fail:
@@ -65,7 +65,7 @@ def run_check(monkeypatch, status, fail=False):
 
     async def main():
         runner = watch.WatchRunner(LLMService())
-        runner.start()
+        runner.start(watch.items()[0]["id"])
         with pytest.raises(watch.WatchError):
             runner.start()
         await runner._task
@@ -135,3 +135,31 @@ def test_failed_web_search_leaves_news_and_tells_why(monkeypatch, status, key):
 def test_error_when_nothing_could_be_searched(monkeypatch):
     with pytest.raises(watch.WatchError):
         run_search(monkeypatch, 500, {}, news_ok=False)
+
+
+def started_ids(item_id=None):
+    async def main():
+        runner = watch.WatchRunner(LLMService())
+        runner.start(item_id)
+        ids = runner.pending.copy()
+        await runner.cancel()
+        return ids
+
+    return asyncio.run(main())
+
+
+def test_what_has_happened_is_checked_only_on_request(monkeypatch):
+    out = watch.add("Сезон 3")["id"]
+    run_check(monkeypatch, "happened")
+    with pytest.raises(watch.WatchError) as e:
+        started_ids()
+    assert str(e.value) == t("watch.all_finished")
+    waiting = watch.add("Сезон 4")["id"]
+    assert started_ids() == {waiting}
+    assert started_ids(out) == {out}
+
+
+def test_happened_without_sources_is_checked_again(monkeypatch):
+    item = watch.add("Сезон 3")["id"]
+    run_check(monkeypatch, "happened", sources="[]")
+    assert started_ids() == {item}

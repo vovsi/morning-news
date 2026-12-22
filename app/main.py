@@ -992,7 +992,7 @@ async def watch_add(body: WatchIn):
     return watch.add(body.text)
 
 
-@app.post("/api/watch/check", summary="Search the web for every watched thing (or one) and tell whether it has happened")
+@app.post("/api/watch/check", summary="Search the web for every watched thing that hasn't happened yet (or for one) and tell whether it has happened")
 async def watch_check(body: WatchCheckIn):
     """Runs in the background: the state and the answers come from GET /api/watch."""
     watch_runner.start(body.item_id)
