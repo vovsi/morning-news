@@ -1,0 +1,89 @@
+"""Watch page: parsing Google results, merging queries, status changes, a whole check with a fake AI and search."""
+import asyncio
+
+import pytest
+
+from app import db, watch
+from app.i18n import Lang, set_lang
+from app.llm import LLMService
+
+RSS = """<rss><channel><item><title>Season 3 is out - The Site</title><link>https://news.google.com/a</link>
+<pubDate>Thu, 10 Dec 2026 08:00:00 GMT</pubDate><source url="https://s.com">The Site</source></item></channel></rss>"""
+
+
+@pytest.fixture(autouse=True)
+def database():
+    set_lang(Lang.RU)
+    db.connect()
+    db.execute("DELETE FROM watch_items")
+    yield
+    db.close()
+
+
+def entry(title, link="https://x.com/1"):
+    return {"title": title, "link": link, "source": "x.com", "date": "", "snippet": ""}
+
+
+def test_news_feed_is_parsed():
+    assert watch.parse_news(RSS) == [{
+        "title": "Season 3 is out", "link": "https://news.google.com/a", "source": "The Site",
+        "date": "2026-12-10", "snippet": "",
+    }]
+    with pytest.raises(watch.WatchError):
+        watch.parse_news("<html>oops")
+
+
+def test_results_of_queries_take_turns_without_repeats_and_bad_links():
+    merged = watch.merge_results([[entry("A"), entry("B")], [entry("a!"), entry("C"), entry("D", "javascript:1")]], 10)
+    assert [x["title"] for x in merged] == ["A", "B", "C"]
+    assert watch.merge_results([], 10) == []
+
+
+def test_add_rejects_empty_and_repeated():
+    assert watch.add("  3 сезон   сериала ")["text"] == "3 сезон сериала"
+    for text in ("  ", "3 Сезон сериала", "x" * 301):
+        with pytest.raises(watch.WatchError):
+            watch.add(text)
+
+
+def run_check(monkeypatch, status, fail=False):
+    async def chat(self, system, user, schema=None, max_tokens=None):
+        if "queries" in schema["properties"]:
+            return '{"queries": [{"query": "q", "lang": "en"}]}'
+        assert "[1] 2026-12-10 · The Site · Season 3 is out" in user
+        return f'{{"answer": "Да", "status": "{status}", "when": "", "sources": [1, 1, 9]}}'
+
+    async def search(http, query, lang):
+        if fail:
+            raise watch.WatchError("down")
+        return watch.parse_news(RSS)
+
+    monkeypatch.setattr(LLMService, "chat", chat)
+    monkeypatch.setattr(watch, "search", search)
+
+    async def main():
+        runner = watch.WatchRunner(LLMService())
+        runner.start()
+        with pytest.raises(watch.WatchError):
+            runner.start()
+        await runner._task
+        assert not runner.running and runner.done == 1
+
+    asyncio.run(main())
+    return watch.items()[0]
+
+
+def test_check_saves_the_answer_and_marks_a_changed_status(monkeypatch):
+    watch.add("Сезон 3")
+    first = run_check(monkeypatch, "not_yet")
+    assert first["result"]["status"] == "not_yet" and not first["result"]["changed"]
+    assert [s["title"] for s in first["result"]["sources"]] == ["Season 3 is out"]
+    assert run_check(monkeypatch, "happened")["result"]["changed"]
+    assert not run_check(monkeypatch, "happened")["result"]["changed"]
+
+
+def test_failed_check_keeps_the_last_answer(monkeypatch):
+    watch.add("Сезон 3")
+    run_check(monkeypatch, "happened")
+    failed = run_check(monkeypatch, "not_yet", fail=True)
+    assert failed["error"] == "down" and failed["result"]["status"] == "happened"

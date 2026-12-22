@@ -177,6 +177,16 @@ CREATE TABLE IF NOT EXISTS chat_reports (
     model       TEXT
 );
 
+-- Watch page: what the user waits for, with the last answer (JSON) and the error of the last check.
+CREATE TABLE IF NOT EXISTS watch_items (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    text       TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    checked_at TEXT,
+    result     TEXT,
+    error      TEXT
+);
+
 CREATE INDEX IF NOT EXISTS idx_digest_items_digest ON digest_items(digest_id, posted_at);
 """
 

@@ -495,9 +495,11 @@ a.m.is-video { display: block; position: relative; cursor: pointer; }
 .to-top svg.lucide { width: 22px; height: 22px; stroke-width: 2.5; transition: transform .2s ease; }
 .to-top:hover svg.lucide { transform: translateY(-2px); }
 
+/* Five tabs: first the brand name goes, then the names of the tabs. */
+@media (max-width: 1080px) { .brand span { display: none; } .topbar { gap: 14px; } }
+@media (max-width: 940px) { .tab span { display: none; } }
 @media (max-width: 760px) {
   .topbar { padding: 10px 16px; gap: 12px; }
-  .brand span, .tab span { display: none; }
   main { padding: 16px; }
   .settings-layout { grid-template-columns: 1fr; }
   .side-nav { flex-direction: row; overflow-x: auto; position: static; }
@@ -675,6 +677,18 @@ a.m.is-video { display: block; position: relative; cursor: pointer; }
 .talk-links a:hover { color: var(--accent); }
 .talk-links svg.lucide { width: 13px; height: 13px; }
 .talks-errors { margin-top: 12px; font-size: 13px; color: var(--danger); }
+
+/* ---------- watch ---------- */
+.watch-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.watch-head h2 { margin: 0; }
+#watch-form { margin-bottom: 0; }
+.watch-item { margin-top: 14px; padding: 14px 16px; border-left: 4px solid var(--border); }
+.watch-item.status-happened { border-left-color: var(--ok); }
+.watch-item.status-announced { border-left-color: var(--warn); }
+.watch-item-head { display: flex; align-items: flex-start; gap: 4px; margin-bottom: 6px; }
+.watch-item-head h3 { flex: 1; min-width: 0; margin: 4px 0 0; overflow-wrap: anywhere; }
+.watch-error { font-size: 13px; color: var(--danger); }
+.watch-time { margin-top: 8px; font-size: 12px; }
 
 /* Settings → Morning run */
 #morning-time { width: auto; }

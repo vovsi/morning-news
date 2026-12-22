@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import archive, chats, db, feedback, morning, outages, profile as user_info, scout, weekly
+from . import archive, chats, db, feedback, morning, outages, profile as user_info, scout, watch, weekly
 from .config import settings
 from .db import (
     ChannelState, Decision, DigestStatus, FastFilter, ItemRestored, PeerKind, RuleKind, RuleState, SettingKey, Utility,
@@ -36,6 +36,7 @@ weekly_runner = weekly.WeeklyRunner(llm, telegram)
 chats_runner = chats.ChatsRunner(llm, telegram)
 morning_runner = morning.MorningRunner(runner, weekly_runner, chats_runner, telegram, llm)
 model_scout = scout.ModelScout()
+watch_runner = watch.WatchRunner(llm)
 
 
 async def scout_check() -> dict:
@@ -69,6 +70,7 @@ async def lifespan(_: FastAPI):
     await model_scout.close()
     await runner.cancel()
     await morning_runner.cancel()
+    await watch_runner.cancel()
     await telegram.disconnect()
     await llm.close()
     db.close()
@@ -88,6 +90,7 @@ app = FastAPI(title="Morning News", version="1.0", lifespan=lifespan, dependenci
 @app.exception_handler(outages.OutageError)
 @app.exception_handler(weekly.WeeklyError)
 @app.exception_handler(chats.ChatsError)
+@app.exception_handler(watch.WatchError)
 async def known_error_handler(_: Request, exc: Exception):
     return JSONResponse(status_code=400, content={"detail": str(exc)})
 
@@ -220,6 +223,15 @@ class ChatSourceIn(BaseModel):
 class ChatsBuildIn(BaseModel):
     # Hours back from now; empty = since the end of the last report.
     hours: int | None = None
+
+
+class WatchIn(BaseModel):
+    text: str
+
+
+class WatchCheckIn(BaseModel):
+    # Empty = check everything.
+    item_id: int | None = None
 
 
 class MorningSettingsIn(BaseModel):
@@ -961,6 +973,35 @@ async def chats_sources_add(body: ChatSourceIn):
 @app.delete("/api/chats/sources/{source_id}", summary="Remove a group chat")
 async def chats_sources_delete(source_id: int):
     db.execute("DELETE FROM chat_sources WHERE id = ?", (source_id,))
+    return {"ok": True}
+
+
+# ---------- watch ----------
+
+def _watch_payload() -> dict:
+    return {"items": watch.items(), "web_search": bool(settings.serper_api_key), **watch_runner.state()}
+
+
+@app.get("/api/watch", summary="Things being watched with their last answers and the state of a check")
+async def watch_get():
+    return _watch_payload()
+
+
+@app.post("/api/watch", summary="Add something to watch")
+async def watch_add(body: WatchIn):
+    return watch.add(body.text)
+
+
+@app.post("/api/watch/check", summary="Search Google for every watched thing (or one) and tell whether it has happened")
+async def watch_check(body: WatchCheckIn):
+    """Runs in the background: the state and the answers come from GET /api/watch."""
+    watch_runner.start(body.item_id)
+    return _watch_payload()
+
+
+@app.delete("/api/watch/{item_id}", summary="Stop watching")
+async def watch_delete(item_id: int):
+    watch.delete(item_id)
     return {"ok": True}
 
 

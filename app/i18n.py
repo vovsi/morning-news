@@ -101,6 +101,31 @@ MESSAGES: dict[str, dict[str, str]] = {
         Lang.EN: "Unknown outage type",
         Lang.RU: "Неизвестный тип отключений",
     },
+    # watch
+    "watch.running": {
+        Lang.EN: "The check is already running",
+        Lang.RU: "Проверка уже идёт",
+    },
+    "watch.empty": {
+        Lang.EN: "Nothing to check: add something to watch",
+        Lang.RU: "Проверять нечего: добавьте, за чем следить",
+    },
+    "watch.text_required": {
+        Lang.EN: "Describe what to watch",
+        Lang.RU: "Опишите, за чем следить",
+    },
+    "watch.text_too_long": {
+        Lang.EN: "Too long: at most {n} characters",
+        Lang.RU: "Слишком длинно: не больше {n} символов",
+    },
+    "watch.exists": {
+        Lang.EN: "This is already being watched",
+        Lang.RU: "За этим вы уже следите",
+    },
+    "watch.search_failed": {
+        Lang.EN: "Google search failed: {error}",
+        Lang.RU: "Поиск Google не сработал: {error}",
+    },
     # API
     "api.channel_required": {
         Lang.EN: "Specify a channel",

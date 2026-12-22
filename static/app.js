@@ -161,6 +161,7 @@ function showView(view, panel) {
   if (view === "settings") showPanel(panel || "telegram");
   else if (view === "outages") showOutageTab(panel || "dashboard");
   else if (view === "chats") showChatsTab(panel || "report");
+  else if (view === "watch") { history.replaceState(null, "", "#watch"); loadWatch(); }
   else if (view === "digest") { history.replaceState(null, "", "#digest"); openDigestView(); }
   else history.replaceState(null, "", "#feed");
 }
@@ -2669,6 +2670,98 @@ function bindChats() {
   $("#chats-report").onchange = e => { if (e.target.id === "chats-saved") loadTalks(Number(e.target.value)); };
 }
 
+/* ---------------- watch ---------------- */
+
+const WATCH_POLL_MS = 2000;
+const WATCH_STATUS = {
+  happened: { icon: "circle-check", badge: "ok" },
+  announced: { icon: "calendar-clock", badge: "warn" },
+  not_yet: { icon: "hourglass", badge: "" },
+  unknown: { icon: "circle-help", badge: "" },
+};
+const watching = { data: null, timer: null };
+
+async function loadWatch() {
+  clearTimeout(watching.timer);
+  try { watching.data = await api("GET", "/api/watch"); }
+  catch (e) { toast(e.message, "error"); }
+  renderWatch();
+  pollWatch();
+}
+
+function pollWatch() {
+  clearTimeout(watching.timer);
+  if (watching.data?.running && !$("#view-watch").classList.contains("hidden")) watching.timer = setTimeout(loadWatch, WATCH_POLL_MS);
+}
+
+async function checkWatch(item_id = null) {
+  try { watching.data = await api("POST", "/api/watch/check", { item_id }); }
+  catch (e) { toast(e.message, "error"); }
+  renderWatch();
+  pollWatch();
+}
+
+function watchCard(x, d) {
+  const r = x.result;
+  const s = WATCH_STATUS[r?.status];
+  const checking = d.pending.includes(x.id);
+  const badges = [
+    checking ? `<span class="badge accent"><i data-lucide="loader-circle" class="spin"></i>${esc(t("watch.checking"))}</span>` : "",
+    s ? `<span class="badge ${s.badge}"><i data-lucide="${s.icon}"></i>${esc(t(`watch.status.${r.status}`))}</span>`
+      : checking ? "" : `<span class="badge">${esc(t("watch.not_checked"))}</span>`,
+    r?.changed ? `<span class="badge accent"><i data-lucide="sparkle"></i>${esc(t("watch.changed"))}</span>` : "",
+    r?.when ? `<span class="badge"><i data-lucide="calendar"></i>${esc(r.when)}</span>` : "",
+  ].join("");
+  const links = (r?.sources || []).map(l =>
+    `<a href="${esc(l.link)}" target="_blank" rel="noopener noreferrer" title="${esc(l.title)}"><i data-lucide="external-link"></i>${esc(l.source || l.title)}</a>`).join("");
+  return `<section class="card watch-item ${r ? `status-${esc(r.status)}` : ""}">
+    <div class="watch-item-head">
+      <h3>${esc(x.text)}</h3>
+      <button class="icon-btn" data-watch-check="${x.id}" title="${esc(t("watch.check_one"))}"${d.running ? " disabled" : ""}><i data-lucide="refresh-cw"></i></button>
+      <button class="icon-btn danger" data-watch-del="${x.id}" title="${esc(t("common.delete"))}"><i data-lucide="trash-2"></i></button>
+    </div>
+    <div class="talk-badges">${badges}</div>
+    ${r?.answer ? `<p class="talk-summary">${esc(r.answer)}</p>` : ""}
+    ${x.error && !checking ? `<div class="watch-error">${esc(x.error)}</div>` : ""}
+    ${links ? `<div class="talk-links">${links}</div>` : ""}
+    ${x.checked_at ? `<div class="watch-time muted" title="${esc((r?.queries || []).join("\n"))}">${esc(t("watch.checked_at", { time: fmtDateTime(x.checked_at) }))}</div>` : ""}
+  </section>`;
+}
+
+function renderWatch() {
+  const d = watching.data;
+  if (!d) return;
+  $("#watch-hint").textContent = t(d.web_search ? "watch.hint_web" : "watch.hint_news");
+  $("#btn-watch-check").disabled = d.running || !d.items.length;
+  $("#btn-watch-check span").textContent = d.running ? t("watch.progress", { done: d.done, total: d.total }) : t("watch.check");
+  $("#watch-list").innerHTML = d.items.length ? d.items.map(x => watchCard(x, d)).join("")
+    : `<div class="list-empty"><i data-lucide="radar"></i>${esc(t("watch.empty"))}</div>`;
+  icons();
+}
+
+function bindWatch() {
+  $("#btn-watch-check").onclick = () => checkWatch();
+  $("#watch-form").onsubmit = e => {
+    e.preventDefault();
+    const input = $("#watch-input");
+    if (!input.value.trim()) return;
+    withBusy($("button[type=submit]", e.target), async () => {
+      await api("POST", "/api/watch", { text: input.value });
+      input.value = "";
+      await loadWatch();
+    });
+  };
+  $("#watch-list").onclick = e => {
+    const check = e.target.closest("[data-watch-check]");
+    const del = e.target.closest("[data-watch-del]");
+    if (check) checkWatch(Number(check.dataset.watchCheck));
+    if (del && confirm(t("watch.delete_confirm"))) withBusy(del, async () => {
+      await api("DELETE", `/api/watch/${del.dataset.watchDel}`);
+      await loadWatch();
+    });
+  };
+}
+
 /* ---------------- init ---------------- */
 
 function bind() {
@@ -2827,11 +2920,12 @@ async function init() {
   bind();
   bindOutages();
   bindChats();
+  bindWatch();
   bindDigestView();
   bindQuiz();
   icons();
   const [view, panel] = location.hash.replace("#", "").split("/");
-  showView(["settings", "outages", "chats", "digest"].includes(view) ? view : "feed", panel);
+  showView(["settings", "outages", "chats", "watch", "digest"].includes(view) ? view : "feed", panel);
   const s = await refreshStatus();
   api("GET", "/api/llm/scout").then(scoutBadge).catch(() => {});
   try {

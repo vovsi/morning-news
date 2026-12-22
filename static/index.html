@@ -24,6 +24,7 @@
     <button class="tab" data-view="digest"><i data-lucide="calendar-days"></i><span data-i18n="nav.digest"></span></button>
     <button class="tab" data-view="outages"><i data-lucide="plug-zap"></i><span data-i18n="nav.outages"></span></button>
     <button class="tab" data-view="chats"><i data-lucide="messages-square"></i><span data-i18n="nav.chats"></span></button>
+    <button class="tab" data-view="watch"><i data-lucide="radar"></i><span data-i18n="nav.watch"></span></button>
   </nav>
   <div class="status-pills">
     <span class="pill" id="pill-tg" title="Telegram"><i data-lucide="send"></i><span class="dot"></span></span>
@@ -188,6 +189,22 @@
         <div class="list" id="chats-sources"></div>
       </div>
     </div>
+  </section>
+
+  <!-- ================= WATCH ================= -->
+  <section class="view hidden" id="view-watch">
+    <div class="card">
+      <div class="watch-head">
+        <h2><i data-lucide="radar"></i> <span data-i18n="watch.title"></span></h2>
+        <button class="btn primary" id="btn-watch-check"><i data-lucide="search"></i><span data-i18n="watch.check"></span></button>
+      </div>
+      <p class="muted" id="watch-hint"></p>
+      <form class="row" id="watch-form">
+        <div class="input-icon"><i data-lucide="eye"></i><input id="watch-input" maxlength="300" data-i18n-placeholder="watch.placeholder" autocomplete="off"></div>
+        <button class="btn" type="submit"><i data-lucide="plus"></i><span data-i18n="common.add"></span></button>
+      </form>
+    </div>
+    <div id="watch-list"></div>
   </section>
 
   <!-- ================= SETTINGS ================= -->

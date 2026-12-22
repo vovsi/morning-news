@@ -201,6 +201,17 @@ people just talk, not news channels. They never reach the feed, the rules or the
   “About me” answers) and marked new / still talked about against the previous report. Each topic links to its key message.
 - The last `KEEP_CHAT_REPORTS` (30) reports are kept and can be opened again.
 
+## Watch
+
+The **Watch** tab follows things you wait for: “season 3 of The Sopranos”, “can I buy the Telepath clip”.
+
+- **Find out** checks every item (the round arrow on a card checks only that one): the AI makes 2–3 search queries, Google is searched, and the
+  AI answers from the results: *yes*, *announced*, *not yet* or *unclear*, with the date and links. A status that differs
+  from the previous check is marked.
+- By default the search is Google News, which needs no key but gives headlines only. Google's ordinary results are closed to
+  scripts; for them (shops, official sites) put a key from [serper.dev](https://serper.dev) into `SERPER_API_KEY` in `.env`.
+- `WATCH_MAX_RESULTS` (20): results given to the AI per item. Only the search queries leave the computer.
+
 ## Language
 
 The UI language is stored in the browser (`localStorage`) and sent with every API request in the `X-Lang` header (`en` or `ru`).
