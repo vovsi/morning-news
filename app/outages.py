@@ -258,6 +258,12 @@ def report_view(now: datetime | None = None) -> dict:
     }
 
 
+def off_now(now: datetime | None = None) -> list[str]:
+    """Utilities that are off at the user's address right now, by the last analysis."""
+    view = report_view(now)
+    return [utility for utility in Utility.ALL if view[utility]["state"] == OutageState.OFF]
+
+
 def provider_of(text: str | None) -> str:
     found = [name for name, pattern in PROVIDERS.items() if pattern.search(text or "")]
     return found[0] if len(found) == 1 else ""

@@ -20,11 +20,11 @@
     <span>Morning News</span>
   </a>
   <nav class="tabs">
-    <button class="tab active" data-view="feed"><i data-lucide="newspaper"></i><span data-i18n="nav.feed"></span></button>
+    <button class="tab active" data-view="feed"><i data-lucide="newspaper"></i><b class="tab-count hidden" id="news-count"></b><span data-i18n="nav.feed"></span></button>
     <button class="tab" data-view="digest"><i data-lucide="calendar-days"></i><span data-i18n="nav.digest"></span></button>
-    <button class="tab" data-view="outages"><i data-lucide="plug-zap"></i><span data-i18n="nav.outages"></span></button>
+    <button class="tab" data-view="outages"><i data-lucide="plug-zap"></i><b class="tab-alert hidden" id="outage-alert"><i data-lucide="triangle-alert"></i></b><span data-i18n="nav.outages"></span></button>
     <button class="tab" data-view="chats"><i data-lucide="messages-square"></i><span data-i18n="nav.chats"></span></button>
-    <button class="tab" data-view="watch"><i data-lucide="radar"></i><span data-i18n="nav.watch"></span></button>
+    <button class="tab" data-view="watch"><i data-lucide="radar"></i><b class="tab-count hidden" id="watch-count"></b><span data-i18n="nav.watch"></span></button>
   </nav>
   <div class="status-pills">
     <span class="pill" id="pill-tg" title="Telegram"><i data-lucide="send"></i><span class="dot"></span></span>

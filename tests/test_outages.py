@@ -1,6 +1,8 @@
 """Outages page: outage intervals from the AI answer and the current state worked out from them."""
+import json
 from datetime import datetime, timedelta
 
+from app import outages
 from app.config import settings
 from app.db import Utility
 from app.outages import (
@@ -261,3 +263,15 @@ def test_group_notice_after_schedule_keeps_power_off():
 def test_group_notice_without_schedule_starts_when_posted():
     [found] = group_notices([notice("По групі 16.1 відновлення очікувати до 12:30", 10, 33)], "16.1", "", [])
     assert (found["start"], found["end"]) == ("2026-12-04 10:33", "2026-12-04 12:30")
+
+
+def test_off_now_lists_only_what_is_off(monkeypatch):
+    now = datetime(2026, 12, 22, 12, 0, tzinfo=settings.timezone)
+    part = {"configured": True, "posts": 1}
+    outage = {"start": "2026-12-22 08:00", "end": "2026-12-22 15:30", "scope": "group", "kind": "schedule"}
+    stored = {Utility.POWER: {**part, "outages": [outage]}, Utility.WATER: {**part, "outages": []}}
+    monkeypatch.setattr(outages.db, "get_setting", lambda key: json.dumps(stored))
+    assert outages.off_now(now) == [Utility.POWER]
+    assert outages.off_now(now + timedelta(hours=5)) == []
+    monkeypatch.setattr(outages.db, "get_setting", lambda key: None)
+    assert outages.off_now(now) == []

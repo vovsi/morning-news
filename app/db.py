@@ -85,6 +85,11 @@ class TrendQuery:
     WEEKLY = "weekly_shifts"  # digest of a period: the main shifts of the chosen days and their impact on IT
 
 
+class WatchUnseen:
+    NO = 0
+    YES = 1  # it has happened, and the user hasn't opened the Watch page since
+
+
 class ItemRestored:
     NO = 0
     YES = 1  # user pressed "Wrongly hidden"
@@ -327,6 +332,8 @@ def _migrate() -> None:
     _add_column("digest_items", "sources", "TEXT")
     # "Most important" block: LLM pick cached per digest for the set of news it was made from (JSON).
     _add_column("digests", "highlights", "TEXT")
+    # Red counter on the Watch tab.
+    _add_column("watch_items", "unseen", f"INTEGER NOT NULL DEFAULT {WatchUnseen.NO}")
     # Items hidden by rules deleted before deleting a rule brought its items back.
     show_items_without_rule()
 

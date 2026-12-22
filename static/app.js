@@ -13,6 +13,7 @@ const state = {
   source: null,        // EventSource
   feedIds: [],         // ids of the news in the main feed list, in feed order
   status: null,
+  unread: 0,           // counter on the Feed tab
 };
 
 const statusLabel = status => t(`status.${status}`);
@@ -180,6 +181,25 @@ function showPanel(panel) {
   ({ telegram: renderTelegram, channels: loadChannels, profile: loadQuiz, prefs: loadFilters, llm: renderLLM, morning: renderMorning, interface: renderInterface })[panel]?.();
 }
 
+/* Red counter on a tab; hidden at zero. */
+function setTabCount(sel, n) {
+  const el = $(sel);
+  el.textContent = n > 999 ? "999+" : n;
+  el.classList.toggle("hidden", !(n > 0));
+}
+
+/* Unread news of the feed. */
+function updateNewsCount(n) {
+  state.unread = Math.max(0, n);
+  setTabCount("#news-count", state.unread);
+}
+
+/* Yellow warning sign on the Outages tab while there is no power or water; the title tells which. */
+function updateOutageAlert(off) {
+  $("#outage-alert").classList.toggle("hidden", !off.length);
+  $('.tab[data-view="outages"]').title = off.map(u => t(`outage.${u}_off`)).join(", ");
+}
+
 /* ---------------- status ---------------- */
 
 async function refreshStatus() {
@@ -191,6 +211,9 @@ async function refreshStatus() {
     $("#pill-tg").title = tgOk ? t("pill.tg_ok", { name: s.telegram.user?.name || t("pill.tg_connected") }) : t("pill.tg_off");
     $("#pill-llm").className = `pill ${s.llm.online ? "ok" : "bad"}`;
     $("#pill-llm").title = s.llm.online ? t("pill.llm_ok", { model: s.llm.model }) : t("pill.llm_off");
+    updateNewsCount(s.news_unseen - seen.queue.size);  // the queue is not on the server yet
+    updateWatchCount(s.watch_unseen);
+    updateOutageAlert(s.outages_off);
     updatePeriodHint();
     return s;
   } catch {
@@ -859,6 +882,7 @@ function markSeen(id, card) {
   seen.observer?.unobserve(card);
   const item = findItem(id);
   if (item) item.seen = true;
+  updateNewsCount(state.unread - 1);
   state.seenNow.add(id);
   seen.queue.add(id);
   const pending = pendingSeen();
@@ -2276,6 +2300,7 @@ async function loadOutages() {
   try { outage.report = await api("GET", "/api/outages"); }
   catch (e) { toast(e.message, "error"); return; }
   renderOutages();
+  refreshStatus();
 }
 
 function renderOutages() {
@@ -2423,6 +2448,7 @@ async function analyzeOutages(button) {
   try {
     outage.report = await api("POST", "/api/outages/analyze");
     renderOutages();
+    refreshStatus();
   } catch (e) {
     toast(e.message, "error");
   } finally {
@@ -2681,11 +2707,29 @@ const WATCH_STATUS = {
 };
 const watching = { data: null, timer: null };
 
+const watchOpen = () => !$("#view-watch").classList.contains("hidden") && !document.hidden;
+
+/* Counter on the tab: what has happened since the page was last opened. An open page shows it at once instead. */
+function updateWatchCount(unseen) {
+  if (unseen && watchOpen()) loadWatch();
+  else setTabCount("#watch-count", unseen);
+}
+
+async function seeWatch() {
+  const ids = (watching.data?.items || []).filter(x => x.unseen).map(x => x.id);
+  if (!ids.length || !watchOpen()) return;
+  try {
+    await api("POST", "/api/watch/seen", { item_ids: ids });
+    setTabCount("#watch-count", 0);
+  } catch { /* the counter stays, the next opening tries again */ }
+}
+
 async function loadWatch() {
   clearTimeout(watching.timer);
   try { watching.data = await api("GET", "/api/watch"); }
   catch (e) { toast(e.message, "error"); }
   renderWatch();
+  seeWatch();
   pollWatch();
 }
 

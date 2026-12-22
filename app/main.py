@@ -276,6 +276,9 @@ async def status():
         "channels": db.query_one("SELECT COUNT(*) AS n FROM channels")["n"],
         "filters": db.query_one("SELECT COUNT(*) AS n FROM filters")["n"],
         "digest": runner.state.snapshot(),
+        "watch_unseen": watch.unseen_count(),
+        "news_unseen": unseen_news(),
+        "outages_off": outages.off_now(),
     }
 
 
@@ -1002,6 +1005,12 @@ async def watch_check(body: WatchCheckIn):
     return {**_watch_payload(), "started": started}
 
 
+@app.post("/api/watch/seen", summary="The user has seen that these things have happened: no longer counted on the tab")
+async def watch_seen(body: SeenIn):
+    watch.mark_seen(body.item_ids)
+    return {"ok": True}
+
+
 @app.delete("/api/watch/{item_id}", summary="Stop watching")
 async def watch_delete(item_id: int):
     watch.delete(item_id)
@@ -1229,6 +1238,21 @@ async def archive_news(
     return archive.news(since, until, source_id, q, unique, limit, offset)
 
 
+def _latest_digest() -> dict | None:
+    return db.query_one("SELECT * FROM digests WHERE status <> ? ORDER BY id DESC LIMIT 1", (DigestStatus.RUNNING,))
+
+
+def unseen_news() -> int:
+    """News of the feed the user hasn't seen yet."""
+    digest = _latest_digest()
+    if digest is None:
+        return 0
+    return db.query_one(
+        "SELECT COUNT(*) AS n FROM digest_items WHERE digest_id = ? AND decision <> ? AND seen_at IS NULL",
+        (digest["id"], Decision.HIDE),
+    )["n"]
+
+
 def _digest_payload(digest: dict | None):
     if digest is None:
         return {"digest": None, "items": []}
@@ -1250,10 +1274,7 @@ def _digest_payload(digest: dict | None):
 
 @app.get("/api/digests/latest", summary="Latest finished digest with items")
 async def digests_latest():
-    return _digest_payload(db.query_one(
-        "SELECT * FROM digests WHERE status <> ? ORDER BY id DESC LIMIT 1",
-        (DigestStatus.RUNNING,),
-    ))
+    return _digest_payload(_latest_digest())
 
 
 @app.get("/api/digests/{digest_id}", summary="Digest with items")

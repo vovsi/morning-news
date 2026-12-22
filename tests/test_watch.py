@@ -201,3 +201,19 @@ def test_day_is_local(monkeypatch):
 def test_check_without_the_web_is_repeated_the_same_day():
     now = datetime.now(timezone.utc).isoformat()
     assert not watch.checked_today({"result": {"web_error": "limit"}, "checked_at": now})
+
+
+def test_dot_until_the_user_sees_what_has_happened(monkeypatch):
+    item = watch.add("Сезон 3")["id"]
+    run_check(monkeypatch, "not_yet")
+    assert watch.unseen_count() == 0
+    run_check(monkeypatch, "happened")
+    assert watch.unseen_count() == 1
+    watch.mark_seen([item])
+    run_check(monkeypatch, "happened")  # nothing new: no dot again
+    assert watch.unseen_count() == 0
+    run_check(monkeypatch, "not_yet")
+    run_check(monkeypatch, "happened")
+    assert watch.unseen_count() == 1
+    run_check(monkeypatch, "not_yet")
+    assert watch.unseen_count() == 0

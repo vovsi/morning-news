@@ -16,6 +16,7 @@ import httpx
 
 from . import db
 from .config import settings
+from .db import WatchUnseen
 from .i18n import t
 from .llm import WATCH_HAPPENED, LLMContextOverflow, LLMError, LLMService
 
@@ -143,11 +144,14 @@ async def search(http: httpx.AsyncClient, queries: list[dict]) -> tuple[list[dic
     return merge_results([x for x in answers if not isinstance(x, BaseException)], settings.watch_max_results), web_error
 
 
+def is_finished(result: dict | None) -> bool:
+    return bool(result) and result["status"] == WATCH_HAPPENED and bool(result["sources"])
+
+
 def _view(row: dict) -> dict:
     """`finished`: it has happened and the search confirms it, so it is not searched for any more."""
     result = json.loads(row["result"]) if row["result"] else None
-    finished = bool(result) and result["status"] == WATCH_HAPPENED and bool(result["sources"])
-    return {**row, "result": result, "finished": finished}
+    return {**row, "result": result, "finished": is_finished(result)}
 
 
 def checked_today(item: dict) -> bool:
@@ -182,10 +186,23 @@ def save_result(item: dict, result: dict) -> None:
     """`changed`: the status is not the one of the previous check."""
     previous = item["result"]
     result["changed"] = bool(previous) and previous["status"] != result["status"]
+    unseen = item["unseen"]
+    if is_finished(result) != is_finished(previous):
+        unseen = WatchUnseen.YES if is_finished(result) else WatchUnseen.NO
     db.execute(
-        "UPDATE watch_items SET result = ?, checked_at = ?, error = NULL WHERE id = ?",
-        (json.dumps(result, ensure_ascii=False), db.now_iso(), item["id"]),
+        "UPDATE watch_items SET result = ?, checked_at = ?, error = NULL, unseen = ? WHERE id = ?",
+        (json.dumps(result, ensure_ascii=False), db.now_iso(), unseen, item["id"]),
     )
+
+
+def unseen_count() -> int:
+    """Things that have happened and the user doesn't know it yet."""
+    return db.query_one("SELECT COUNT(*) AS n FROM watch_items WHERE unseen = ?", (WatchUnseen.YES,))["n"]
+
+
+def mark_seen(item_ids: list[int]) -> None:
+    with db.transaction() as conn:
+        conn.executemany("UPDATE watch_items SET unseen = ? WHERE id = ?", [(WatchUnseen.NO, i) for i in item_ids])
 
 
 class WatchRunner:

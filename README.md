@@ -180,6 +180,7 @@ The **Outages** tab shows whether there is power and water at your address now a
   (`DTEK 3.1`). The group can be looked up by address on the power company's website.
 - Messages without addresses or groups (“consumers de-energized since 06:00, power back by 11:30”) concern you only if
   your group's schedule has an outage at that time (±30 minutes): then they count as your group's outage, otherwise they are dropped.
+- A yellow warning sign on the tab means there is no power or water right now.
 - The state (on / off, back at …, next outage) is recalculated from the outages found every time the page is opened,
   so it stays right as time goes by. An outage with no known end counts as going on for 12 hours.
 
@@ -210,6 +211,7 @@ The **Watch** tab follows things you wait for: “season 3 of The Sopranos”, �
   from the previous check is marked.
 - **Find out** searches for an item once a day (local time, `TZ`): pressed again the same day it skips what has been checked.
   If Tavily failed, the item is tried again.
+- The red number on the tab is how many things have happened since you last opened it (on **Feed**: unread news).
 - What has already happened (status *yes* with links) is skipped by **Find out**, so it doesn't use up the search limit;
   the round arrow still checks it.
 - Google News is always searched: it needs no key but gives headlines only. For the rest of the web (shops, official sites)

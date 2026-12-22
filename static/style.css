@@ -74,6 +74,13 @@ svg.lucide { width: 18px; height: 18px; stroke-width: 2; flex-shrink: 0; }
 }
 .tab:hover { background: var(--surface-2); color: var(--text); }
 .tab.active { background: var(--accent-soft); color: var(--accent); }
+.tabs .tab { position: relative; }
+.tab-count {
+  position: absolute; right: calc(100% - 25px); top: 1px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px;
+  background: var(--danger); color: #fff; font-size: 11px; line-height: 17px; text-align: center; font-variant-numeric: tabular-nums;
+}
+.tab-alert { position: absolute; right: calc(100% - 23px); top: 0; line-height: 0; color: #1f1d1a; }
+.tab-alert svg.lucide { width: 18px; height: 18px; fill: #facc15; }
 .status-pills { margin-left: auto; display: flex; gap: 8px; }
 .pill {
   display: flex; align-items: center; gap: 6px;
