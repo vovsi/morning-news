@@ -1649,9 +1649,13 @@ function renderProgress(p) {
   $("#bar-percent").textContent = `${Math.floor(percent)}%`;
   $("#st-total").textContent = p.total;
   $("#st-processed").textContent = p.processed;
-  $("#st-shown").textContent = p.shown;
-  $("#st-hidden").textContent = p.hidden;
-  $("#st-duplicates").textContent = p.duplicates;
+  // A learning system and deciding the feed anew judge all the news at once, at the very end: a zero would be false.
+  const decided = p.shown + p.hidden > 0;
+  $("#st-shown").textContent = decided ? p.shown : "—";
+  $("#st-hidden").textContent = decided ? p.hidden : "—";
+  // Duplicates are looked for once, after collecting; a re-filtering never looks for them.
+  const deduped = !p.refilter && !["collecting", "dedup"].includes(p.phase);
+  $("#st-duplicates").textContent = deduped ? p.duplicates : "—";
   $("#st-elapsed").textContent = fmtDuration(p.elapsed);
   $("#st-eta").textContent = fmtDuration(p.eta);
   $("#st-estimate").textContent = fmtDuration(p.estimated_total);
