@@ -1339,6 +1339,8 @@ class LLMService:
             "temperature": 0,
             "max_tokens": max_tokens or settings.llm_max_tokens,
             "stream": False,
+            # Whether a model thinks depends on how LM Studio loaded it; thinking eats max_tokens and empties `content`.
+            "reasoning_effort": "none",
         }
         if schema:
             payload["response_format"] = {
@@ -1361,9 +1363,13 @@ class LLMService:
         url = f"{settings.lmstudio_url}/chat/completions"
         try:
             r = await self._http.post(url, json=payload, headers=self._headers)
+            if r.status_code == 400 and "reasoning" in r.text:
+                # The model or an older LM Studio can't switch thinking off.
+                payload.pop("reasoning_effort", None)
+                r = await self._http.post(url, json=payload, headers=self._headers)
             if r.status_code == 400 and schema and not CONTEXT_OVERFLOW_RE.search(r.text):
                 # Model/runtime without structured output support — ask for plain JSON.
-                payload.pop("response_format")
+                payload.pop("response_format", None)
                 r = await self._http.post(url, json=payload, headers=self._headers)
         except httpx.HTTPError as e:
             raise LLMError(t("llm.unavailable", error=repr(e))) from e
@@ -1373,6 +1379,9 @@ class LLMService:
         try:
             choice = r.json()["choices"][0]
             content = choice["message"].get("content") or ""
+            if not content.strip() and "response_format" in payload:
+                # A model that thinks anyway: the schema constrains its thoughts, so the JSON answer is there.
+                content = choice["message"].get("reasoning_content") or ""
         except (KeyError, IndexError, ValueError) as e:
             raise LLMError(t("llm.bad_response", body=r.text[:300])) from e
         if choice.get("finish_reason") == "length":
